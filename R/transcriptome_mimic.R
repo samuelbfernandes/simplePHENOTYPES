@@ -82,22 +82,35 @@
       if (!is.finite(rss) || rss <= 0 || !is.finite(A) || A <= 0) return(1e10)
       0.5 * ((n - 1) * log(rss) + sum(log(xi + d)) + log(A))
     }
-    # A wide bracket can start optimize() poorly (the profile is not guaranteed
-    # to be unimodal in delta), so bracket it around a coarse-grid minimum and
-    # compare against both boundaries (delta -> 0 is h2 = 1, delta -> Inf is
-    # h2 = 0).
-    grid <- seq(-12, 12, length.out = 25)
-    gv <- vapply(grid, negll, numeric(1))
-    j  <- which.min(gv)
-    lo <- grid[max(1, j - 1)]; hi <- grid[min(length(grid), j + 1)]
-    opt <- stats::optimize(negll, c(lo, hi))
-    cand <- c(interior = opt$objective, h2_1 = negll(-20), h2_0 = negll(20))
-    best <- which.min(cand)
-    h2[g] <- if (best == 2L) 1 else if (best == 3L) 0 else
-      min(max(1 / (1 + exp(opt$minimum)), 0), 1)
+    s <- .reml_search(negll)
+    # delta -> 0 is h2 = 1, delta -> Inf is h2 = 0
+    h2[g] <- if (s$at == "lower") 1 else if (s$at == "upper") 0 else
+      min(max(1 / (1 + exp(s$ld)), 0), 1)
     if (!is.finite(h2[g])) h2[g] <- 0
   }
   h2
+}
+
+#' One-dimensional REML search over log(delta), `delta = sigma_e^2 / sigma_g^2`
+#'
+#' Shared by `.greml_h2()` and `fit_rrblup()`. A wide bracket can start
+#' `optimize()` poorly (the profile is not guaranteed to be unimodal in delta), so
+#' it brackets `optimize()` around a grid minimum and compares the result against
+#' both boundaries. `negll(ld)` is the (negative) REML objective at `ld`. Returns
+#' the minimizing `ld` and where it lies: `at` is `"interior"`, `"lower"` or
+#' `"upper"` (a boundary, where `ld` is the bound).
+#' @keywords internal
+#' @noRd
+.reml_search <- function(negll, grid = seq(-12, 12, length.out = 25),
+                         bounds = c(-20, 20), tol = .Machine$double.eps^0.25) {
+  gv <- vapply(grid, negll, numeric(1))
+  j  <- which.min(gv)
+  lo <- grid[max(1, j - 1)]; hi <- grid[min(length(grid), j + 1)]
+  opt <- stats::optimize(negll, c(lo, hi), tol = tol)
+  cand <- c(opt$objective, negll(bounds[1]), negll(bounds[2]))
+  best <- which.min(cand)
+  list(ld = if (best == 1L) opt$minimum else bounds[best - 1L],
+       at = c("interior", "lower", "upper")[best], objective = cand[best])
 }
 
 #' Number of co-expression factors by a Marchenko-Pastur edge

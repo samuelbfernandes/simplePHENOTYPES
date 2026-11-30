@@ -9,8 +9,9 @@ Evidence from the 100-replicate Bančič Program 4 (Figure 6) AHPCC benchmark (`
       Currently `dosages(pop)[snp_chip, ]`, `additive_value()`, and `gxe_value()` materialize the full `14,000 × 10,000` `double` dosage matrix (`1.12 GB`) before subsetting — and `phenotype_value()` with `gxe` does it **twice** (`2.42 s` vs. AlphaSimR `0.00 s`; `.sp_gv()` `0.95 s`; `set_ebv()` `~1.5 s`). Add a `loci` argument to `dosages()` and index `cis[idx, ] + trans[idx, ] - 1L` directly on the requested rows, computing additive + G×E scores in a single pass.
 - [ ] **2. Vectorized multi-parent `double_haploid(pop, n = ...)` in Rust.**
       Currently `double_haploid()` requires a single-individual `parent`, forcing callers (`breedingDesigner:::.each_progeny()`) to loop 100× in R (`1.21 s`, `1.36 GB` list) and pool with `do.call(c, kids)` (`0.38 s`, `1.08 GB` copy; `2.4 GB` transient peak vs. AlphaSimR `makeDH()` `0.64 s`, `34.5 MB`). Extend the single-call Rust `mate_many_core` path to accept a multi-individual `Population` directly and preallocate one output matrix.
-- [ ] **3. Compiled REML RR-BLUP solver (Rust / BLAS-LAPACK).**
+- [x] **3. Compiled REML RR-BLUP solver (Rust / BLAS-LAPACK).**
       In the 40 GS years per replicate, R-level `rrBLUP::mixed.solve(y, Z)` on `1,120 × 4,000` SNPs takes `5.81 s`/year (`~232 s`/rep) vs. `AlphaSimR::RRBLUP` `2.97 s`/year (`~120 s`/rep). A compiled REML solver operating directly on the SNP chip dosages (or `K = tcrossprod(X)` via `dsyrk` + `dsyevd`) halves GS fit time.
+      *Done 2026-11-30 (DECISION-052): `fit_rrblup(y, Z, X)` in R BLAS/LAPACK (no Rust); 1,120 x 4,000 in ~2.0 s vs `mixed.solve` 6.1 s (reference BLAS, M-series); parity <= 6e-7 relative. Codex theory review owed; BD-side swap of the `mixed.solve` calls not done.*
 
 **Tier 2 — Full AlphaSimR speed & memory parity (`~120–150 s`/rep, `< 1 GB` RAM):**
 - [ ] **4. Bit-packed `raw` haplotypes in `Population` (`1 bit`/allele = `2 bits`/diploid locus).**

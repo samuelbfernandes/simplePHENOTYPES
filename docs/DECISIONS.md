@@ -2247,6 +2247,7 @@ asserted with nested `expect_warning()`. `test-v130-parity.R` and the RDS refere
 | 048 | A `Population` carries its trait (`select_ind()` stores loci, effects, base layer center/sd, `var_e = 1 - h2`; crossing / `[` / `c()` / `mate()` pass it when shared; `population_trait()`); `simulate_phenotype(refit = NULL)` = `FALSE` for a population with a trait (reuse it: fixed genetic scale and residual variance, so h2 changes; `h2` / `n_qtn` warn, layer verbs ignored) else `TRUE` (fit to `h2`, unchanged for marker data / GWAS); additive + dominance + epistasis (epistatic loci keep their base-population centering; vqtl / transcriptome / complex store none); scheme `residual =` argument removed | locked (2026-10-03) |
 | 049 | Fixed-scale G x E: `gxe_value(x, qtn, effect, intercept)`; `phenotype_value(gxe, gxe_intercept, env, var_env)` = AlphaSimR `addTraitAG`/`calcPheno` (`y = g + s qnorm(env, sd) + e`, sd 1 when `var_env = 0`, `env = NULL` drawn by `runif` before the residual); G x E excluded from `h2` and `genetic_value`; default stream unchanged; exact AlphaSimR parity (<= 3e-15) | locked (2026-10-03) |
 | 050 | Coalescent founders: full MaCS-style SMC' core in Rust with its own xoshiro256++ PRNG seeded per chromosome from R (only exception to DECISION-006/012; founder generator is off the isqg parity path) | implemented (2026-10-04): `founders_coalescent()` |
+| 052 | `fit_rrblup(y, Z, X)`: exported REML RR-BLUP in `mixed.solve()`'s names and scaling (not a `predict_ebv()` option: plain matrices, variances estimated); reuses the EMMA 1-D search of `.greml_h2()` (now `.reml_search()`) with a fixed-effects `X`; one eigendecomposition of the smaller Gram matrix; R BLAS/LAPACK, no Rust | implemented (2026-11-30); Codex theory review owed |
 
 ## DECISION-051: Residual sampling mode (2026-10-07)
 
@@ -2258,3 +2259,34 @@ normal draws; entry means retain the `1/sqrt(reps)` scaling. vQTL conditional
 variances are normalized using genotype-dependent weights, not sampled residual
 moments. Stored population traits inherit the mode unless explicitly overridden.
 Genetic scaling and the legacy `create_phenotypes()` interface are unchanged.
+
+## DECISION-052: `fit_rrblup()`, a compiled-BLAS REML RR-BLUP (SPEC-0035 Tier 1 item 3, 2026-11-30)
+
+**API.** A new exported function `fit_rrblup(y, Z, X = NULL)`, not a `method = "reml"`
+option of `predict_ebv()`. `predict_ebv()` takes a `Population` and *known* variances
+(DECISION-030/032) and returns breeding values for every individual; the caller of this
+fit (breedingDesigner, per GS year) holds a plain `y`, a marker matrix `Z` and
+optionally `X`, wants the variances *estimated*, and swaps out
+`rrBLUP::mixed.solve(y, Z, X = X)` one for one. The result keeps `mixed.solve()`'s names
+and scaling (`Vu`, `Ve`, `beta`, `u`, `LL`; `lambda = Ve/Vu` added); only `K = NULL` is
+supported (the RR-BLUP case), and `u`/`beta` are plain named vectors.
+
+**Method.** No second REML: the 1-D search over `log(delta)` (grid bracket, `optimize()`,
+boundary comparison) is the one in `.greml_h2()` (EMMA, Kang et al. 2008), now the shared
+`.reml_search()`; `.greml_h2()` is unchanged in behaviour. The profile is generalized to a
+fixed-effects `X` (`A = X'H^-1 X`, `|H||A| = |X'X| prod(theta+delta)`, the identity that
+makes the objective equal `mixed.solve()`'s up to `log|X'X|`). One symmetric
+eigendecomposition of the *smaller* Gram matrix (`ZZ'` if `n <= m`, `Z'Z` otherwise),
+`u = Z' H^-1 (y - X beta)` back-solved. Search range `delta in [1e-9, 1e9]` (`mixed.solve()`'s
+`bounds`), tolerance `1e-10` on `log(delta)`.
+
+**Why not Rust.** The crate has no linear-algebra dependency (vendored extendr only);
+adding one for a symmetric eigensolver is a larger, riskier change than R's LAPACK/BLAS
+(`dsyrk`-backed `tcrossprod`, `dsyevr`), which BD already links to MKL. Deterministic, no RNG, so
+DECISION-006 is not engaged.
+
+**Parity.** Against `rrBLUP::mixed.solve()` (4.6.3): `Vu`, `Ve`, `beta`, `u` agree to
+<= 6e-7 relative on n < m, n > m, with `X`, low/high h2, NA records; `LL` to 3e-7
+(`mixed.solve()` uses `pi = 3.14159` there). The residual gap is `mixed.solve()`'s coarser
+`optimize()` tolerance, not this fit. At the no-signal boundary `mixed.solve()` stops at
+`lambda = 999989991` versus the bound `1e9` here (Vu differs by 1e-5 relative, both ~0).

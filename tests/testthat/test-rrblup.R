@@ -1,0 +1,96 @@
+# fit_rrblup(): REML ridge-regression BLUP (DECISION-052). Oracle: rrBLUP::mixed.solve().
+
+sim_rr <- function(n, m, h2, seed, nq = 10) {
+  set.seed(seed)
+  Z <- matrix(rbinom(n * m, 2, 0.4) - 0.8, n, m, dimnames = list(NULL, paste0("m", seq_len(m))))
+  g <- drop(Z[, seq_len(nq)] %*% rnorm(nq))
+  list(Z = Z, y = sqrt(h2) * g / sd(g) + rnorm(n, sd = sqrt(1 - h2)) + 3)
+}
+
+rel <- function(a, b) max(abs(a - b) / pmax(abs(b), 1e-12 * max(abs(b))))
+
+# dense restricted objective (mixed.solve's scale up to log|X'X|) at one lambda
+dense_obj <- function(y, Z, X, lambda) {
+  n <- length(y); H <- tcrossprod(Z) + diag(lambda, n); Hi <- solve(H)
+  A <- crossprod(X, Hi %*% X); beta <- solve(A, crossprod(X, Hi %*% y))
+  r <- y - X %*% beta; rss <- drop(crossprod(r, Hi %*% r))
+  list(obj = (n - ncol(X)) * log(rss) + determinant(H)$modulus[[1]] + determinant(A)$modulus[[1]],
+       rss = rss, beta = drop(beta), u = drop(crossprod(Z, Hi %*% r)))
+}
+
+test_that("matches the dense REML solution (n < m and n > m, with fixed effects)", {
+  for (cfg in list(c(12, 30), c(40, 9))) {
+    d <- sim_rr(cfg[1], cfg[2], 0.5, 11, nq = 3)
+    X <- cbind(1, scale(seq_len(cfg[1])))
+    f <- fit_rrblup(d$y, d$Z, X)
+    ref <- dense_obj(d$y, d$Z, X, f$lambda)
+    expect_equal(f$beta, unname(ref$beta), tolerance = 1e-9)
+    expect_equal(unname(f$u), unname(ref$u), tolerance = 1e-8)
+    expect_equal(f$Vu, ref$rss / (cfg[1] - 2L), tolerance = 1e-9)
+    expect_equal(f$Ve, f$lambda * f$Vu)
+    # lambda is the REML optimum: the dense objective does not improve nearby
+    o0 <- ref$obj
+    for (s in c(0.99, 0.999, 1.001, 1.01)) {
+      expect_gte(dense_obj(d$y, d$Z, X, f$lambda * s)$obj, o0 - 1e-9)
+    }
+  }
+})
+
+test_that("matches rrBLUP::mixed.solve() to its optimizer's precision", {
+  skip_if_not_installed("rrBLUP")
+  chk <- function(y, Z, X = NULL, tol = 5e-6) {
+    r <- rrBLUP::mixed.solve(y, Z = Z, X = X)
+    f <- fit_rrblup(y, Z, X)
+    expect_equal(f$Vu, r$Vu, tolerance = tol)
+    expect_equal(f$Ve, r$Ve, tolerance = tol)
+    expect_equal(unname(f$beta), as.numeric(r$beta), tolerance = tol)
+    expect_lt(max(abs(f$u - as.numeric(r$u))) / max(abs(r$u)), tol)
+    # mixed.solve() uses pi = 3.14159 in LL
+    expect_equal(f$LL, r$LL, tolerance = 2e-6)
+    expect_named(f, c("Vu", "Ve", "beta", "u", "LL", "lambda"))
+    invisible(f)
+  }
+  for (s in 1:3) { d <- sim_rr(100, 300, 0.5, s); chk(d$y, d$Z) }     # n < m
+  for (s in 1:2) { d <- sim_rr(300, 80, 0.5, s); chk(d$y, d$Z) }      # n > m
+  set.seed(9)
+  d <- sim_rr(100, 300, 0.5, 7); X <- cbind(1, rnorm(100), rbinom(100, 1, 0.5))
+  chk(d$y + X[, 2], d$Z, X)                                           # fixed effects
+  d <- sim_rr(300, 80, 0.5, 7); X <- cbind(1, rnorm(300), rbinom(300, 1, 0.5))
+  chk(d$y + X[, 2], d$Z, X)
+  d <- sim_rr(100, 300, 0.02, 3); chk(d$y, d$Z)                       # low h2
+  d <- sim_rr(100, 300, 0.9, 3);  chk(d$y, d$Z)                       # high h2
+  d <- sim_rr(100, 300, 0.5, 4); d$y[5] <- NA; chk(d$y, d$Z)          # NA record
+})
+
+test_that("a null signal sits at the delta upper bound like mixed.solve()", {
+  skip_if_not_installed("rrBLUP")
+  set.seed(1)
+  Z <- matrix(rbinom(40 * 30, 2, 0.4) - 0.8, 40, 30); y <- rnorm(40)
+  r <- rrBLUP::mixed.solve(y, Z = Z); f <- fit_rrblup(y, Z)
+  expect_gt(r$Ve / r$Vu, 1e8)                    # the case exists for this seed
+  expect_equal(f$lambda, 1e9)
+  expect_equal(f$Ve, r$Ve, tolerance = 1e-4)
+  expect_lt(f$Vu, 1e-8 * var(y))
+  expect_lt(max(abs(f$u)), 1e-6)
+})
+
+test_that("rank-deficient Z (a zero marker) and names are handled", {
+  d <- sim_rr(60, 20, 0.5, 5)
+  Z0 <- cbind(d$Z, zero = 0)
+  f0 <- fit_rrblup(d$y, Z0); f <- fit_rrblup(d$y, d$Z)
+  expect_equal(f0$Vu, f$Vu, tolerance = 1e-6)
+  expect_equal(unname(f0$u[1:20]), unname(f$u), tolerance = 1e-6)
+  expect_equal(f0$u[["zero"]], 0)
+  expect_identical(names(f$u), colnames(d$Z))
+  expect_identical(names(f$beta), "(Intercept)")
+})
+
+test_that("inputs are validated", {
+  d <- sim_rr(20, 10, 0.5, 1)
+  expect_error(fit_rrblup("a", d$Z), "numeric")
+  expect_error(fit_rrblup(d$y[-1], d$Z), "rows")
+  expect_error(fit_rrblup(d$y, d$Z, X = cbind(1, rep(1, 20))), "full column rank")
+  expect_error(fit_rrblup(d$y, d$Z, X = diag(20)), "more records")
+  Zna <- d$Z; Zna[1, 1] <- NA
+  expect_error(fit_rrblup(d$y, Zna), "finite")
+})
