@@ -318,15 +318,19 @@ optimum_contribution <- function(x, merit = "bv", trait = 1L,
   if (direction == "low") merit_val <- -merit_val
   coan <- as.numeric(0.5 * crossprod(c_opt, G %*% c_opt))
   keep <- c_opt > min_contribution
-  structure(
-    list(contributions = stats::setNames(c_opt, rownames(G)),
-         parents = rownames(G)[keep],
-         n_parents = sum(keep),
-         merit = merit_val,
-         coancestry = coan,
-         lambda = lam * hf),
-    class = "ocs"
-  )
+  out <- list(contributions = stats::setNames(c_opt, rownames(G)),
+              parents = rownames(G)[keep],
+              n_parents = sum(keep),
+              merit = merit_val,
+              coancestry = coan,
+              lambda = lam * hf)
+  # The trait the merit was ranked on, as select_ind() stores it (DECISION-048);
+  # sample_parents() passes it to the parents. NULL (kept as an entry) when the
+  # phenotype defines no storable trait; absent when `x` is not a phenotype_sim.
+  if (inherits(x, "phenotype_sim") && inherits(x$geno, "Population")) {
+    out["trait"] <- list(.freeze_trait(x))
+  }
+  structure(out, class = "ocs")
 }
 
 #' @export
@@ -398,6 +402,10 @@ print.ocs <- function(x, ...) {
 #'   disambiguated), `index` (its position in `pop`) and `name` (the unique id the
 #'   slot has in the returned `Population`). It is the same for both methods and is
 #'   dropped by operations that rebuild the `Population` (`c()`, subsetting).
+#'   When `ocs` was computed on a `phenotype_sim`, the parents also carry its
+#'   trait, exactly as the individuals returned by [select_ind()] do (see
+#'   [population_trait()]), so the next [simulate_phenotype()] stage on their
+#'   progeny reuses it (`refit = FALSE`) instead of fitting a new one.
 #' @seealso [optimum_contribution()], [recurrent_selection()].
 #' @export
 #' @examples
@@ -450,6 +458,11 @@ sample_parents <- function(ocs, pop, n, seed = NULL,
     colnames(sampled$cis) <- colnames(sampled$trans) <- uid
     sampled$ids <- uid
   }
+  # The parents carry the trait the OCS merit was ranked on, as select_ind()'s
+  # selected individuals do, so the next simulate_phenotype() stage reuses it
+  # (refit = FALSE) instead of fitting a new one (DECISION-048). An ocs built
+  # from a phenotype with no storable trait clears it, as select_ind() does.
+  if ("trait" %in% names(ocs)) sampled$trait <- ocs$trait
   # Which individual of `pop` filled each slot, in draw order (a pure record of
   # the draw above; it consumes no RNG).
   attr(sampled, "source") <- data.frame(

@@ -14,6 +14,11 @@
   batched path no longer holds a second copy of the progeny matrices while naming them. 100 parents x 100
   doubled haploids on 14,000 loci: 1.37 s -> 0.97 s (release build), with less transient memory. A
   single-individual `parent` behaves as before.
+* `sample_parents()` passes the trait of the phenotype the `optimum_contribution()` merit was ranked on to
+  the parents, as `select_ind()` does for its selected individuals (DECISION-048), so in ph -> OCS ->
+  `sample_parents()` -> DH -> ph2 the next `simulate_phenotype()` stage reuses the trait (`refit = FALSE`)
+  instead of fitting a new one and a new residual variance. An `ocs` object from a phenotype carries
+  the trait; one built from a numeric merit leaves the population's trait as it was.
 
 ## Residual sampling
 

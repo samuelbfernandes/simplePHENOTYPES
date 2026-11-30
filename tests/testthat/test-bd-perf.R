@@ -89,3 +89,31 @@ test_that("double_haploid(pop, n) equals looping single parents under one seed, 
   expect_error(double_haploid(f1, n = 0), "positive")
   expect_error(double_haploid(f1, interference = 3), "double_haploid\\(\\)")
 })
+
+# ---- sample_parents() stores the trait (DECISION-048) ---------------------------
+
+test_that("ph -> OCS -> sample_parents -> DH -> ph2 reuses the trait (no refit)", {
+  pop <- perf_pop(10)
+  f2 <- selfcross(cross(pop[1], pop[2], n = 1, seed = 1), n = 60, seed = 9)
+  ph <- simulate_phenotype(f2, h2 = 0.5, seed = 7) |> additive(n_qtn = 30)
+  oc <- optimum_contribution(ph, merit = "bv", lambda = 5)
+  par <- sample_parents(oc, f2, n = 8, seed = 4)
+  # the parents carry exactly what select_ind() would have stored
+  expect_identical(population_trait(par), population_trait(select_ind(ph, prop = 0.25)))
+  expect_equal(population_trait(par)$h2, 0.5)
+  dh <- double_haploid(par, n = 15, seed = 5)
+  expect_identical(dh$trait, par$trait)                      # the DH keep it
+  ph2 <- expect_no_warning(simulate_phenotype(dh, seed = 6))  # no h2, no refit
+  expect_true(isTRUE(ph2$frozen))
+  expect_equal(ph2$trait$var_e, 0.5)             # V_E held from the base
+  # OCS on a phenotype with no storable trait clears it, as select_ind() does
+  ph_v <- simulate_phenotype(f2, h2 = 0.5, seed = 7) |>
+    additive(prop = 0.4, n_qtn = 10) |> vqtl(prop = 0.1)
+  par_e <- sample_parents(optimum_contribution(ph_v, merit = "bv", lambda = 5),
+                          f2, n = 8, seed = 4)
+  expect_null(par_e$trait)
+  # an ocs from a numeric merit (no phenotype) leaves the population's trait alone
+  oc_num <- optimum_contribution(f2, merit = stats::setNames(rnorm(60), f2$ids), lambda = 5)
+  expect_false("trait" %in% names(oc_num))
+  expect_null(sample_parents(oc_num, f2, n = 8, seed = 4)$trait)
+})

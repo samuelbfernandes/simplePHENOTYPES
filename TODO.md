@@ -462,12 +462,13 @@ Source: BD `docs/BREEDING_METHODS_CATALOG.md` ("Engine:" notes).
   by the diploid-per-subgenome coding.)
 - [ ] Python package — BD's canvas already generates Python for the planned
   `simplephenotypes` API (already `docs/ROADMAP.md` §8b).
-- [ ] **`sample_parents()` stores the phenotype's trait, as `select_ind()` does** (BD request
+- [x] **`sample_parents()` stores the phenotype's trait, as `select_ind()` does** (BD request
   2026-11-24; BD `TODO.md`, "An OCS stage that is the first selection defines no trait").
   DECISION-048 stores the trait only in `select_ind()`. When OCS is the first selection on a
   phenotype (ph -> ocs -> DH -> ph2), `sample_parents()` returns parents without the trait,
   so the next phenotype stage re-fits the trait and its residual variance. Storing it makes
   BD need no change.
+  *Done 2026-11-30: `optimum_contribution()` keeps the frozen trait on the `ocs` and `sample_parents()` stores it on the parents (test: ph → OCS → `sample_parents` → DH → ph2, no refit, no warning).*
 - [ ] **Vectorised founder-key hashing in `.founder_pedigree()`** (BD request 2026-11-24; BD
   `TODO.md`, same title). `as_population()` / `population_from_haplotypes()` key each
   individual with `paste(cis[, j], collapse = "")` + `paste(trans[, j], ...)` through
