@@ -7,6 +7,13 @@
   builds the full markers x individuals matrix, and `phenotype_value(gxe = )` reads the causal rows once
   instead of twice. Values are identical to before; at 10,000 x 14,000 with 1,400 causal loci
   `phenotype_value(gxe = )` takes 0.14 s instead of 0.88 s.
+* `double_haploid(parent, n)` accepts a `Population` of many individuals and makes `n` doubled haploids
+  from each in one call through the batched Rust path of `mate()`, into one output (no per-parent R loop,
+  no `c()` pooling). Genotypes, pedigree keys and the random stream are identical to looping single
+  parents under one seed; only the ids (`dh_1`, `dh_2`, ... over all progeny) and `origin` differ. The
+  batched path no longer holds a second copy of the progeny matrices while naming them. 100 parents x 100
+  doubled haploids on 14,000 loci: 1.37 s -> 0.97 s (release build), with less transient memory. A
+  single-individual `parent` behaves as before.
 
 ## Residual sampling
 

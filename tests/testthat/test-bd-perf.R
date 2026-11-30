@@ -55,3 +55,37 @@ test_that("the loci-only scorers never build the full dosage matrix", {
                   env = 0.5, seed = 1)
   expect_identical(seen, 3L)   # one pass, three rows, no full matrix
 })
+
+# ---- double_haploid() on many parents -------------------------------------------
+
+test_that("double_haploid(pop, n) equals looping single parents under one seed, draw for draw", {
+  pop <- perf_pop(6)
+  f1 <- cross(pop[1], pop[2], n = 4, seed = 11)   # heterozygous parents with a pedigree
+  for (itf in list(NULL, "poisson")) {
+    set.seed(5)
+    ref <- do.call(c, lapply(seq_len(n_individuals(f1)), function(i) {
+      double_haploid(f1[i], n = 3, interference = itf)
+    }))
+    ref_state <- .Random.seed
+    set.seed(5)
+    new <- double_haploid(f1, n = 3, interference = itf)
+    expect_identical(.Random.seed, ref_state)            # same stream consumed
+    expect_identical(unname(new$cis), unname(ref$cis))
+    expect_identical(unname(new$trans), unname(ref$trans))
+    expect_identical(new$keys, ref$keys)                 # same pedigree identity
+    expect_identical(parentage(new)[, setdiff(names(parentage(new)), "id")],
+                     parentage(ref)[, setdiff(names(parentage(ref)), "id")])
+    expect_identical(dim(new$cis), c(nrow(pop$map), 3L * n_individuals(f1)))
+    expect_false(any(dosages(new) == 0))                 # fully homozygous
+    expect_false(anyDuplicated(new$ids) > 0)
+  }
+  # seeded call restores the caller's stream and is reproducible
+  expect_identical(double_haploid(f1, n = 2, seed = 3)$cis,
+                   double_haploid(f1, n = 2, seed = 3)$cis)
+  # a single individual keeps its own path and ids
+  one <- double_haploid(f1[2], n = 2, seed = 4)
+  expect_identical(one$ids, c("dh_1", "dh_2"))
+  expect_identical(one$origin, paste0("double_haploid(", f1$ids[2], ")"))
+  expect_error(double_haploid(f1, n = 0), "positive")
+  expect_error(double_haploid(f1, interference = 3), "double_haploid\\(\\)")
+})
