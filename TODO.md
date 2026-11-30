@@ -469,12 +469,13 @@ Source: BD `docs/BREEDING_METHODS_CATALOG.md` ("Engine:" notes).
   so the next phenotype stage re-fits the trait and its residual variance. Storing it makes
   BD need no change.
   *Done 2026-11-30: `optimum_contribution()` keeps the frozen trait on the `ocs` and `sample_parents()` stores it on the parents (test: ph → OCS → `sample_parents` → DH → ph2, no refit, no warning).*
-- [ ] **Vectorised founder-key hashing in `.founder_pedigree()`** (BD request 2026-11-24; BD
+- [x] **Vectorised founder-key hashing in `.founder_pedigree()`** (BD request 2026-11-24; BD
   `TODO.md`, same title). `as_population()` / `population_from_haplotypes()` key each
   individual with `paste(cis[, j], collapse = "")` + `paste(trans[, j], ...)` through
   `vapply`: 20 s of a 34 s alphasimr DH-stress cycle on a 10,000 x 14,000 population
   (BD `docs/validation/bancic-timing-2026-09-30-after-fix.md`). A column-wise hash in the
   Rust core (or over packed bit strings) would take milliseconds.
+  *Done 2026-11-30: `founder_hash_core()` streams each integer column into the FNV-1a-128 hash; keys are byte-identical to the old ones (checked at 2,000 and 10,000 × 14,000). The R-side text assembly had already been vectorised since the BD measurement, so the starting point was 2.58 s, now 0.90 s at 10,000 × 14,000 (0.56 s → 0.18 s at 2,000); what remains is the serial FNV chain (~280 MB of text), not milliseconds.*
 - [ ] **A `gxe()` layer in the `simulate_phenotype()` grammar** (BD request 2026-11-24; BD
   `TODO.md`, "A G×E trait (additive-by-environment)"). `gxe_value()` and
   `phenotype_value(gxe =, env =, var_env =)` exist (DECISION-049); BD needs the

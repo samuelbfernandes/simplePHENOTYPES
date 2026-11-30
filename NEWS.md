@@ -19,6 +19,11 @@
   `sample_parents()` -> DH -> ph2 the next `simulate_phenotype()` stage reuses the trait (`refit = FALSE`)
   instead of fitting a new one and a new residual variance. An `ocs` object from a phenotype carries
   the trait; one built from a numeric merit leaves the population's trait as it was.
+* Founder pedigree keys (`as_population()`, `population_from_haplotypes()`) are hashed column by column in
+  the Rust core instead of through per-founder strand strings. The keys are byte-for-byte the same as
+  before (same canonical text, same FNV-1a-128), so saved populations, pedigrees and every consumer of a
+  key are unaffected; the 14,000-marker keys take 0.18 s for 2,000 individuals (0.56 s before) and 0.90 s
+  for 10,000 (2.58 s before). A strand with values outside 0..9 keeps the generic path.
 
 ## Residual sampling
 

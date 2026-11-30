@@ -117,3 +117,42 @@ test_that("ph -> OCS -> sample_parents -> DH -> ph2 reuses the trait (no refit)"
   expect_false("trait" %in% names(oc_num))
   expect_null(sample_parents(oc_num, f2, n = 8, seed = 4)$trait)
 })
+
+# ---- founder-key hashing (Rust, column-wise) ------------------------------------
+
+test_that("founder keys keep their meaning: .stable_key of id and the strand texts", {
+  set.seed(2)
+  m <- 37L
+  cis <- matrix(rbinom(m * 5, 1, 0.5), m, 5)
+  trans <- matrix(rbinom(m * 5, 1, 0.5), m, 5)
+  cis[, 2] <- cis[, 1]; trans[, 2] <- trans[, 1]        # same haplotypes, other id
+  ids <- c("a", "b", "c", "é", "e")
+  storage.mode(cis) <- storage.mode(trans) <- "integer"
+  ref <- function(pool) vapply(seq_along(ids), function(j) {
+    paste0("f", simplePHENOTYPES:::.stable_key(
+      "founder", pool, ids[j], paste(cis[, j], collapse = ""),
+      paste(trans[, j], collapse = "")))
+  }, character(1))
+  for (pool in list("A", NA_character_)) {
+    fp <- simplePHENOTYPES:::.founder_pedigree(ids, cis, trans, pool)
+    expect_identical(fp$keys, ref(pool))
+  }
+  # identical haplotypes + identical id + pool -> identical key; any change -> new key
+  k <- simplePHENOTYPES:::.founder_pedigree(c("x", "x", "y"), cis[, c(1, 2, 1)],
+                                            trans[, c(1, 2, 1)], "A")$keys
+  expect_identical(k[1], k[2])
+  expect_false(k[1] == k[3])
+  trans2 <- trans; trans2[5, 1] <- 1L - trans2[5, 1]
+  expect_false(simplePHENOTYPES:::.founder_pedigree("a", cis[, 1, drop = FALSE],
+    trans2[, 1, drop = FALSE], "A")$keys == ref("A")[1])
+  # values above 9 (not a Population's haplotypes) take the generic text path
+  big <- cis; big[1, 1] <- 12L
+  expect_identical(
+    simplePHENOTYPES:::.founder_pedigree(ids, big, trans, "A")$keys[1],
+    paste0("f", simplePHENOTYPES:::.stable_key("founder", "A", "a",
+           paste(big[, 1], collapse = ""), paste(trans[, 1], collapse = ""))))
+  # a real Population: its keys are those of its haplotypes
+  pop <- perf_pop(6)
+  expect_identical(pop$keys, simplePHENOTYPES:::.founder_pedigree(
+    pop$ids, pop$cis, pop$trans, NA_character_)$keys)
+})
