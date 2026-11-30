@@ -5,8 +5,9 @@ Evidence from the 100-replicate Bančič Program 4 (Figure 6) AHPCC benchmark (`
 - `BD + simplePHENOTYPES`: mean **`1012.6 s`/rep** (~7.7× slower), `MaxRSS = 11.3 GB` (`10,000` DH object = `1,076 MB`, 31× larger; multi-worker memory-bandwidth contention on 10 cores/node).
 
 **Tier 1 — Quick wins (no storage redesign; ~3–4× faster, ~5× less peak RAM):**
-- [ ] **1. Subset loci before materializing dosages (`dosages(pop, loci = ...)` and single-pass `phenotype_value()`).**
+- [x] **1. Subset loci before materializing dosages (`dosages(pop, loci = ...)` and single-pass `phenotype_value()`).**
       Currently `dosages(pop)[snp_chip, ]`, `additive_value()`, and `gxe_value()` materialize the full `14,000 × 10,000` `double` dosage matrix (`1.12 GB`) before subsetting — and `phenotype_value()` with `gxe` does it **twice** (`2.42 s` vs. AlphaSimR `0.00 s`; `.sp_gv()` `0.95 s`; `set_ebv()` `~1.5 s`). Add a `loci` argument to `dosages()` and index `cis[idx, ] + trans[idx, ] - 1L` directly on the requested rows, computing additive + G×E scores in a single pass.
+      *Done 2026-11-30: `dosages(loci =)`; the four scorers read only the causal rows, once (10,000 × 14,000: `phenotype_value(gxe =)` 0.88 s → 0.14 s, identical values).*
 - [ ] **2. Vectorized multi-parent `double_haploid(pop, n = ...)` in Rust.**
       Currently `double_haploid()` requires a single-individual `parent`, forcing callers (`breedingDesigner:::.each_progeny()`) to loop 100× in R (`1.21 s`, `1.36 GB` list) and pool with `do.call(c, kids)` (`0.38 s`, `1.08 GB` copy; `2.4 GB` transient peak vs. AlphaSimR `makeDH()` `0.64 s`, `34.5 MB`). Extend the single-call Rust `mate_many_core` path to accept a multi-individual `Population` directly and preallocate one output matrix.
 - [ ] **3. Compiled REML RR-BLUP solver (Rust / BLAS-LAPACK).**

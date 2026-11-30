@@ -1,5 +1,13 @@
 # simplePHENOTYPES (development version)
 
+## Performance and memory for breedingDesigner (SPEC-0035 quick wins)
+
+* `dosages(x, loci = )` builds only the requested rows (`cis[idx, ] + trans[idx, ] - 1L`).
+  `additive_value()`, `genotypic_value()`, `gxe_value()` and `phenotype_value()` use it, so none of them
+  builds the full markers x individuals matrix, and `phenotype_value(gxe = )` reads the causal rows once
+  instead of twice. Values are identical to before; at 10,000 x 14,000 with 1,400 causal loci
+  `phenotype_value(gxe = )` takes 0.14 s instead of 0.88 s.
+
 ## Residual sampling
 
 * `simulate_phenotype()` and `complex_phenotypes()` accept
