@@ -15,7 +15,9 @@ sample_parents(ocs, pop, n, seed = NULL, method = c("allocate", "multinomial"))
 
 \item{seed}{optional RNG seed: one non-negative whole number. It orders the
 slots (\code{"allocate"}) or drives the draws (\code{"multinomial"}); the caller's RNG
-state is restored on exit.}
+state is restored on exit. The one exception is the Box-Muller normal
+generator (\code{RNGkind(normal.kind = "Box-Muller")}), whose cached second normal
+\code{set.seed()} discards and \code{.Random.seed} cannot restore (an R limitation).}
 
 \item{method}{\code{"allocate"} (default, largest-remainder allocation) or
 \code{"multinomial"} (independent weighted draws with replacement).}

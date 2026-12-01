@@ -58,7 +58,10 @@ object differs only in its ids, \code{origin} and \code{plan} attribute. The cal
 RNG state is restored on exit.
 
 The populations must share one marker map and the allele coded \code{+1} (see
-\code{\link[=cross]{cross()}} on allele orientation).
+\code{\link[=cross]{cross()}} on allele orientation). "Share" means equal within a relative
+tolerance of 1e-8; every row is then executed on the first mother's map, so
+for maps that differ only inside that tolerance the batch can differ from
+row-by-row calls (the equivalence below is exact for identical maps).
 
 All rows are executed in one pass through the Rust core: the meioses of the
 rows are drawn one row after the other (so the random stream, and every
