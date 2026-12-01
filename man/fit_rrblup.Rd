@@ -42,6 +42,14 @@ otherwise; the marker effects are back-solved as \eqn{u = Z' H^{-1}(y - X\beta)}
 \eqn{H = ZZ' + \delta I}. The search runs over
 \eqn{\delta \in [10^{-9}, 10^{9}]}, the range \code{mixed.solve()} uses.
 
+Markers should be on comparable scales: a marker direction whose
+\verb{Z'Z} (or \verb{ZZ'}) eigenvalue is below about \code{n * 2e-16} of the largest is
+treated as zero, so a column about \code{1e-8} times the scale of the others carries
+no effect (\code{mixed.solve()} loses such columns earlier). A constant added to \code{y}
+does not change the fit when the constant is in the span of \code{X} (the default
+intercept): \code{y} is centred internally and \code{beta} is returned on the original
+scale.
+
 Estimates agree with \code{mixed.solve()} to its own optimizer's
 precision: it searches \eqn{\delta} with \code{optimize()}'s default tolerance, this
 function to about \code{1e-8}. When \code{Vu} is estimated at its lower bound (no

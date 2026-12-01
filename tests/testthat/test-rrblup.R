@@ -94,3 +94,25 @@ test_that("inputs are validated", {
   Zna <- d$Z; Zna[1, 1] <- NA
   expect_error(fit_rrblup(d$y, Zna), "finite")
 })
+
+test_that("a large response mean costs no precision (review: shift invariance)", {
+  d <- sim_rr(60, 300, 0.3, 1, nq = 5)
+  f0 <- fit_rrblup(d$y, d$Z)
+  for (s in c(1e5, 1e8)) {
+    f <- fit_rrblup(d$y + s, d$Z)
+    expect_equal(f$Vu, f0$Vu, tolerance = 1e-5)
+    expect_equal(unname(f$u), unname(f0$u), tolerance = 1e-4)
+    expect_equal(f$beta, f0$beta + s, tolerance = 1e-9)
+  }
+  # a covariate-only shift (no constant in X) is not absorbed: results must differ
+  X <- cbind(g1 = rep(0:1, 30), g2 = rep(1:0, 30))      # two groups: constant in span(X)
+  fa <- fit_rrblup(d$y, d$Z, X); fb <- fit_rrblup(d$y + 1e6, d$Z, X)
+  expect_equal(fb$Vu, fa$Vu, tolerance = 1e-5)
+  expect_equal(unname(fb$beta), unname(fa$beta) + 1e6, tolerance = 1e-9)
+})
+
+test_that(".reml_search finds an interior optimum between the grid end and the bound", {
+  s <- .reml_search(function(ld) (ld - 15)^2)           # grid ends at 12, bound at 20
+  expect_equal(s$at, "interior")
+  expect_equal(s$ld, 15, tolerance = 1e-4)
+})

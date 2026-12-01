@@ -2290,3 +2290,15 @@ DECISION-006 is not engaged.
 (`mixed.solve()` uses `pi = 3.14159` there). The residual gap is `mixed.solve()`'s coarser
 `optimize()` tolerance, not this fit. At the no-signal boundary `mixed.solve()` stops at
 `lambda = 999989991` versus the bound `1e9` here (Vu differs by 1e-5 relative, both ~0).
+
+**Independent review (Codex, 2026-11-30).** Three numerical findings, no formula or citation
+error (Endelman 2011 pp. 250, 252 checked; the Kang et al. 2008 page range is bibliographic only,
+no equation page is claimed). (1) The residual sum of squares `cc - b'A^-1 b` cancelled for a large
+response mean (`y + 1e8` moved `Vu` by 77%): now formed from the residuals, and `y` is centred when
+the constant lies in the span of `X`. (2) The shared search could miss an interior optimum between
+the grid end (+-12) and the bound (+-20): the bracket now extends to the bound (also affects the
+GREML calibrator, only where it was wrong). (3) A marker direction with eigenvalue below
+`n * eps * max` is dropped (inherent to a Gram-matrix eigensolve; markers of comparable scale are
+assumed, documented; `mixed.solve()` fails earlier). The reviewer run ended without a printed
+`THEORY:` verdict line (model-refresh timeout after the findings); a re-review of the fixes is
+recorded below when run.

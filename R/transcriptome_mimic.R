@@ -105,7 +105,9 @@
                          bounds = c(-20, 20), tol = .Machine$double.eps^0.25) {
   gv <- vapply(grid, negll, numeric(1))
   j  <- which.min(gv)
-  lo <- grid[max(1, j - 1)]; hi <- grid[min(length(grid), j + 1)]
+  # at a grid end the optimum may lie between it and the bound: bracket to the bound
+  lo <- if (j == 1L) bounds[1] else grid[j - 1L]
+  hi <- if (j == length(grid)) bounds[2] else grid[j + 1L]
   opt <- stats::optimize(negll, c(lo, hi), tol = tol)
   cand <- c(opt$objective, negll(bounds[1]), negll(bounds[2]))
   best <- which.min(cand)

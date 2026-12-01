@@ -28,7 +28,15 @@
 #'   `u` (marker effects, length `m`; named by `colnames(Z)`) and `LL` (the REML
 #'   log-likelihood on the scale `mixed.solve()` reports). `lambda` = `Ve / Vu`
 #'   is added.
-#' @details Estimates agree with `mixed.solve()` to its own optimizer's
+#' @details Markers should be on comparable scales: a marker direction whose
+#'   `Z'Z` (or `ZZ'`) eigenvalue is below about `n * 2e-16` of the largest is
+#'   treated as zero, so a column about `1e-8` times the scale of the others carries
+#'   no effect (`mixed.solve()` loses such columns earlier). A constant added to `y`
+#'   does not change the fit when the constant is in the span of `X` (the default
+#'   intercept): `y` is centred internally and `beta` is returned on the original
+#'   scale.
+#'
+#'   Estimates agree with `mixed.solve()` to its own optimizer's
 #'   precision: it searches \eqn{\delta} with `optimize()`'s default tolerance, this
 #'   function to about `1e-8`. When `Vu` is estimated at its lower bound (no
 #'   signal), `Ve / Vu` is the upper bound `1e9` and `u` is ~0.
@@ -71,6 +79,11 @@ fit_rrblup <- function(y, Z, X = NULL) {
   if (qr(XtX)$rank < p) stop("fit_rrblup(): `X` is not of full column rank.", call. = FALSE)
   if (df < 1L) stop("fit_rrblup(): need more records than fixed effects.", call. = FALSE)
 
+  # y -> y - c is absorbed by beta when the constant is in the span of X (1 = X a,
+  # beta -> beta - c a): centre y so a large mean cannot cost precision
+  a <- qr.coef(qr(X), rep(1, n)); shift <- 0
+  if (!anyNA(a) && max(abs(X %*% a - 1)) < 1e-8) { shift <- mean(y); y <- y - shift }
+
   # Spectral decomposition of K = ZZ' on its range: U1 (n x r) orthonormal, xi > 0
   # (n <= m: all n eigenvectors of ZZ'; n > m: those of Z'Z with xi > tol, mapped
   # to U1 = Z V / sqrt(xi)). Directions outside the range have K-eigenvalue 0.
@@ -89,9 +102,9 @@ fit_rrblup <- function(y, Z, X = NULL) {
   c0 <- n - length(xi)
   if (c0 > 0L) {
     X0 <- X - U1 %*% Xr; y0 <- y - drop(U1 %*% eta)
-    XtX0 <- crossprod(X0); Xty0 <- drop(crossprod(X0, y0)); yty0 <- sum(y0^2)
+    XtX0 <- crossprod(X0); Xty0 <- drop(crossprod(X0, y0))
   } else {
-    XtX0 <- matrix(0, p, p); Xty0 <- numeric(p); yty0 <- 0
+    X0 <- matrix(0, 1L, p); y0 <- 0; XtX0 <- matrix(0, p, p); Xty0 <- numeric(p)
   }
   # Everything at one delta: the GLS system of H = K + delta I, rotated to U.
   parts <- function(d) {
@@ -100,10 +113,12 @@ fit_rrblup <- function(y, Z, X = NULL) {
     b <- drop(crossprod(Xr, w * eta)) + Xty0 / d
     R <- tryCatch(chol(A), error = function(e) NULL)
     if (is.null(R)) return(NULL)
-    z <- backsolve(R, b, transpose = TRUE)
-    rss <- sum(w * eta^2) + yty0 / d - sum(z^2)   # GLS residual sum of squares
+    beta <- backsolve(R, backsolve(R, b, transpose = TRUE))
+    # GLS residual sum of squares from the residuals themselves: the expanded
+    # form cc - b'A^-1 b cancels catastrophically when y has a large mean
+    rss <- sum(w * (eta - drop(Xr %*% beta))^2) + sum((y0 - drop(X0 %*% beta))^2) / d
     if (!is.finite(rss) || rss <= 0) return(NULL)
-    list(w = w, R = R, b = b, rss = rss,
+    list(w = w, R = R, b = b, beta = beta, rss = rss,
          obj = df * log(rss) + sum(log(xi + d)) + c0 * log(d) + 2 * sum(log(diag(R))))
   }
   negll <- function(ld) { s <- parts(exp(ld)); if (is.null(s)) 1e10 else s$obj }
@@ -112,11 +127,12 @@ fit_rrblup <- function(y, Z, X = NULL) {
                     bounds = bnd, tol = 1e-10)
   d <- exp(s$ld); f <- parts(d)
   if (is.null(f)) stop("fit_rrblup(): the REML fit is numerically degenerate.", call. = FALSE)
-  beta <- drop(backsolve(f$R, backsolve(f$R, f$b, transpose = TRUE)))
+  beta <- drop(f$beta)
   u <- drop(crossprod(Z, U1 %*% (f$w * (eta - drop(Xr %*% beta)))))
   Vu <- f$rss / df
   # `mixed.solve()` drops the constant log|X'X| from the REML objective
   obj <- f$obj - as.numeric(determinant(XtX, logarithm = TRUE)$modulus)
+  beta <- beta + shift * a                         # back to the uncentred y
   names(u) <- colnames(Z); names(beta) <- colnames(X)
   list(Vu = Vu, Ve = d * Vu, beta = beta, u = u,
        LL = -0.5 * (obj + df + df * log(2 * pi / df)), lambda = d)
