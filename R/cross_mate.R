@@ -239,6 +239,7 @@ mate <- function(plan, ..., seed = NULL, prefix = NULL, interference = NULL) {
   }
   cis <- res$cis
   trans <- res$trans
+  res$cis <- res$trans <- NULL   # no second reference: dimnames<- works in place
   dimnames(cis) <- dimnames(trans) <- list(ref_map$snp, ids)
   ped <- .pedigree_relabel(do.call(.pedigree_union, peds), keys, ids)
   out <- .new_population(ref_map, cis, trans, ids,

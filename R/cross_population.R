@@ -612,64 +612,92 @@ n_individuals <- function(x) {
 #' Dosage matrix of a Population
 #'
 #' @param x a `Population`.
-#' @return An integer matrix of markers by individuals, coded -1/0/1.
+#' @param loci optional loci to return, as marker names or whole-number row
+#'   indices of the map (in the order given; repeats allowed). Only these rows
+#'   are built (`cis[idx, ] + trans[idx, ] - 1L`), so scoring a few hundred causal
+#'   loci never materializes the full markers-by-individuals matrix. Default
+#'   `NULL`: every marker.
+#' @return An integer matrix of markers (or `loci`) by individuals, coded -1/0/1.
 #' @export
 #' @examples
 #' data("SNP55K_maize282_maf04")
 #' pop <- as_population(SNP55K_maize282_maf04, individuals = 1:3)
 #' dim(dosages(pop))
-dosages <- function(x) {
+#' dosages(pop, loci = c(1, 5, 9))
+dosages <- function(x, loci = NULL) {
   .check_population(x)
-  g <- x$cis + x$trans - 1L
-  dimnames(g) <- list(x$map$snp, x$ids)
+  if (is.null(loci)) {
+    g <- x$cis + x$trans - 1L
+    dimnames(g) <- list(x$map$snp, x$ids)
+    return(g)
+  }
+  n_marker <- nrow(x$map)
+  idx <- if (is.character(loci)) {
+    m <- match(loci, x$map$snp)
+    if (anyNA(m)) {
+      stop("dosages(): marker(s) not found in the map: ",
+           paste(utils::head(loci[is.na(m)], 5), collapse = ", "),
+           if (sum(is.na(m)) > 5) ", ..." else "", ".", call. = FALSE)
+    }
+    m
+  } else if (is.numeric(loci) && all(is.finite(loci)) &&
+             all(loci == floor(loci)) && all(loci >= 1L & loci <= n_marker)) {
+    as.integer(loci)
+  } else {
+    stop("dosages(): `loci` must be marker names or whole-number marker ",
+         "indices in 1..", n_marker, ".", call. = FALSE)
+  }
+  g <- x$cis[idx, , drop = FALSE] + x$trans[idx, , drop = FALSE] - 1L
+  dimnames(g) <- list(x$map$snp[idx], x$ids)
   g
 }
 
-#' Resolve `x` to a -1/0/1 dosage matrix and `qtn` to row indices
+#' Resolve `x` to the causal loci's -1/0/1 dosages and `qtn` to row indices
 #'
-#' Shared by [additive_value()] and [genotypic_value()] so the input handling and
-#' validation live in one place. `.fn` names the caller for error messages.
-#' @return a list with `dose` (the marker x individual dosage matrix) and `idx`
-#'   (integer row indices of `qtn`).
+#' Shared by [additive_value()], [genotypic_value()], [gxe_value()] and
+#' [phenotype_value()] so the input handling and validation live in one place.
+#' `.fn` names the caller for error messages. For a Population only the `qtn`
+#' rows are built (`dosages(loci = )`): the full genome-wide matrix never exists.
+#' @return a list with `dose` (the `qtn` rows only, loci x individuals, in the
+#'   order of `qtn`), `idx` (integer row indices of `qtn` in the marker map) and
+#'   `names` (all marker names, or `NULL`).
 #' @keywords internal
 #' @noRd
 .resolve_geno_qtn <- function(x, qtn, .fn) {
-  dose <- if (inherits(x, "Population")) {
-    dosages(x)
+  pop <- if (inherits(x, "Population")) {
+    x
   } else if (inherits(x, "phenotype_sim")) {
     if (!inherits(x$geno, "Population")) {
       stop(.fn, "(): this phenotype_sim is not built on a Population; pass a ",
            "Population or a marker x individual dosage matrix.", call. = FALSE)
     }
-    # Score the individuals the sim actually holds, not the full backing
-    # population: a subset sim (simulate_phenotype(individuals = )) keeps only
-    # `ind_idx` of the genotype's columns, with ids `x$ids = full_ids[ind_idx]`.
-    dg <- dosages(x$geno)
-    if (is.null(x$ind_idx)) dg else dg[, x$ind_idx, drop = FALSE]
+    x$geno
   } else if (is.matrix(x)) {
     if (is.null(colnames(x))) {
       stop(.fn, "(): a dosage matrix needs individual ids as column names.",
            call. = FALSE)
     }
-    x
+    if (!is.numeric(x)) {
+      stop(.fn, "(): the genotypes must be numeric dosages coded -1/0/1.",
+           call. = FALSE)
+    }
+    NULL
   } else {
     stop(.fn, "(): `x` must be a Population, a Population-backed phenotype_sim, ",
          "or a marker x individual dosage matrix.", call. = FALSE)
   }
-  if (!is.numeric(dose)) {
-    stop(.fn, "(): the genotypes must be numeric dosages coded -1/0/1.",
-         call. = FALSE)
-  }
+  if (!is.null(pop)) .check_population(pop)
   if (length(qtn) == 0L) {
     stop(.fn, "(): `qtn` must name at least one locus.", call. = FALSE)
   }
-  n_marker <- nrow(dose)
+  mnames <- if (is.null(pop)) rownames(x) else pop$map$snp
+  n_marker <- if (is.null(pop)) nrow(x) else nrow(pop$map)
   idx <- if (is.character(qtn)) {
-    if (is.null(rownames(dose))) {
+    if (is.null(mnames)) {
       stop(.fn, "(): `qtn` is given by name but the genotypes have no marker ",
            "(row) names to match against.", call. = FALSE)
     }
-    m <- match(qtn, rownames(dose))
+    m <- match(qtn, mnames)
     if (anyNA(m)) {
       stop(.fn, "(): marker(s) not found in the genotypes: ",
            paste(utils::head(qtn[is.na(m)], 5), collapse = ", "),
@@ -687,17 +715,25 @@ dosages <- function(x) {
     stop(.fn, "(): `qtn` must be marker names or integer marker indices.",
          call. = FALSE)
   }
+  # A phenotype_sim scores the individuals it actually holds, not the full
+  # backing population: a subset sim (simulate_phenotype(individuals = )) keeps
+  # only `ind_idx` of the genotype's columns.
+  dose <- if (is.null(pop)) {
+    x[idx, , drop = FALSE]
+  } else if (inherits(x, "phenotype_sim") && !is.null(x$ind_idx)) {
+    dosages(pop, loci = idx)[, x$ind_idx, drop = FALSE]
+  } else {
+    dosages(pop, loci = idx)
+  }
   # Validate the dosages that actually enter the score (the causal rows): they
   # must be coded -1/0/1. This catches missing (NA), non-finite (Inf), and
   # out-of-range values that would otherwise silently corrupt the result.
-  # Restricting to `idx` also avoids scanning the whole genome-wide matrix.
-  used <- dose[idx, , drop = FALSE]
-  if (!all(used %in% c(-1L, 0L, 1L))) {
+  if (!all(dose %in% c(-1L, 0L, 1L))) {
     stop(.fn, "(): genotypes at the requested loci must be dosages coded -1/0/1 ",
          "(found missing, non-finite, or out-of-range values -- impute or ",
          "recode first).", call. = FALSE)
   }
-  list(dose = dose, idx = idx)
+  list(dose = dose, idx = idx, names = mnames)
 }
 
 #' Additive genetic value on a fixed, cross-generational scale
@@ -733,17 +769,22 @@ dosages <- function(x) {
 #' av  <- additive_value(pop, qtn = c(1, 5, 9), effect = c(0.5, -1, 2))
 #' head(av)
 additive_value <- function(x, qtn, effect) {
-  r <- .resolve_geno_qtn(x, qtn, "additive_value")
+  .score_additive(.resolve_geno_qtn(x, qtn, "additive_value"), effect)
+}
+
+#' Score the additive value from resolved loci (see `.resolve_geno_qtn()`)
+#' @keywords internal
+#' @noRd
+.score_additive <- function(r, effect) {
   dose <- r$dose
-  idx <- r$idx
-  if (!is.numeric(effect) || length(effect) != length(idx) ||
+  if (!is.numeric(effect) || length(effect) != nrow(dose) ||
       any(!is.finite(effect))) {
     stop("additive_value(): `effect` must be a finite numeric vector with one ",
-         "value per locus in `qtn` (", length(idx), ").", call. = FALSE)
+         "value per locus in `qtn` (", nrow(dose), ").", call. = FALSE)
   }
   # Fixed-scale additive value: sum_j dosage_ij * effect_j, no per-population
   # centring/rescaling (that is what makes it comparable across generations).
-  av <- colSums(dose[idx, , drop = FALSE] * effect)
+  av <- colSums(dose * effect)
   stats::setNames(as.numeric(av), colnames(dose))
 }
 
@@ -803,22 +844,27 @@ additive_value <- function(x, qtn, effect) {
 #'                       a = c(0.5, -1, 2), d = c(0, 1, 0))
 #' head(gv)
 genotypic_value <- function(x, qtn, a, d) {
-  r <- .resolve_geno_qtn(x, qtn, "genotypic_value")
+  .score_genotypic(.resolve_geno_qtn(x, qtn, "genotypic_value"), a, d)
+}
+
+#' Score the total genotypic value from resolved loci
+#' @keywords internal
+#' @noRd
+.score_genotypic <- function(r, a, d) {
   dose <- r$dose
-  idx <- r$idx
-  if (!is.numeric(a) || length(a) != length(idx) || any(!is.finite(a))) {
+  nl <- nrow(dose)
+  if (!is.numeric(a) || length(a) != nl || any(!is.finite(a))) {
     stop("genotypic_value(): `a` must be a finite numeric vector with one value ",
-         "per locus in `qtn` (", length(idx), ").", call. = FALSE)
+         "per locus in `qtn` (", nl, ").", call. = FALSE)
   }
-  if (!is.numeric(d) || length(d) != length(idx) || any(!is.finite(d))) {
+  if (!is.numeric(d) || length(d) != nl || any(!is.finite(d))) {
     stop("genotypic_value(): `d` must be a finite numeric vector with one value ",
-         "per locus in `qtn` (", length(idx), ").", call. = FALSE)
+         "per locus in `qtn` (", nl, ").", call. = FALSE)
   }
   # Fixed-scale total genotypic value G = A + D: the additive term a_j * dosage
   # plus the dominance deviation d_j at heterozygotes (dosage 0). No per-population
   # rescaling, so it is comparable across generations.
-  z <- dose[idx, , drop = FALSE]
-  gv <- colSums(z * a + (z == 0) * d)
+  gv <- colSums(dose * a + (dose == 0) * d)
   stats::setNames(as.numeric(gv), colnames(dose))
 }
 
@@ -858,19 +904,24 @@ genotypic_value <- function(x, qtn, a, d) {
 #' s <- gxe_value(pop, qtn = c(1, 5, 9), effect = c(0.2, -0.1, 0.3))
 #' head(s)
 gxe_value <- function(x, qtn, effect, intercept = 0) {
-  r <- .resolve_geno_qtn(x, qtn, "gxe_value")
-  idx <- r$idx
-  if (!is.numeric(effect) || length(effect) != length(idx) ||
+  .score_gxe(.resolve_geno_qtn(x, qtn, "gxe_value"), effect, intercept)
+}
+
+#' Score the G x E slopes from resolved loci
+#' @keywords internal
+#' @noRd
+.score_gxe <- function(r, effect, intercept = 0) {
+  if (!is.numeric(effect) || length(effect) != nrow(r$dose) ||
       any(!is.finite(effect))) {
     stop("gxe_value(): `effect` must be a finite numeric vector with one ",
-         "value per locus in `qtn` (", length(idx), ").", call. = FALSE)
+         "value per locus in `qtn` (", nrow(r$dose), ").", call. = FALSE)
   }
   if (!is.numeric(intercept) || length(intercept) != 1L ||
       !is.finite(intercept)) {
     stop("gxe_value(): `intercept` must be a single finite number.",
          call. = FALSE)
   }
-  s <- colSums(r$dose[idx, , drop = FALSE] * effect) + intercept
+  s <- colSums(r$dose * effect) + intercept
   stats::setNames(as.numeric(s), colnames(r$dose))
 }
 
@@ -1014,15 +1065,20 @@ phenotype_value <- function(x, qtn, effect, h2 = NULL, var_e = NULL,
   seed <- .validate_seed(seed)
   # Fixed-scale genetic value (this also validates x, qtn, effect and d): the
   # additive value, or with `d` the total genotypic value A + D.
-  gv_of <- if (is.null(d)) {
-    function(z) additive_value(z, qtn, effect)
+  fn <- if (is.null(d)) "additive_value" else "genotypic_value"
+  score_of <- if (is.null(d)) {
+    function(r) .score_additive(r, effect)
   } else {
-    function(z) {
+    function(r) {
       dd <- if (length(d) == 1L) rep(d, length(effect)) else d
-      genotypic_value(z, qtn, effect, dd)
+      .score_genotypic(r, effect, dd)
     }
   }
-  g <- gv_of(x)
+  gv_of <- function(z) score_of(.resolve_geno_qtn(z, qtn, fn))
+  # One pass over x: its causal rows are built once and feed both the genetic
+  # value and, with `gxe`, the slopes.
+  rx <- .resolve_geno_qtn(x, qtn, fn)
+  g <- score_of(rx)
   if (has_ve) {
     if (!is.numeric(var_e) || length(var_e) != 1L || !is.finite(var_e) ||
         var_e < 0) {
@@ -1043,8 +1099,7 @@ phenotype_value <- function(x, qtn, effect, h2 = NULL, var_e = NULL,
       # `ref` is not index-validated here: by name it may be a marker subset or
       # carry missing values at loci that are not causal.
       # Names identify a marker only when they are unique on both sides.
-      rx <- .resolve_geno_qtn(x, qtn, "phenotype_value")
-      x_names <- rownames(rx$dose)
+      x_names <- rx$names
       ref_names <- .geno_marker_names(ref)
       if (!is.null(x_names) && !anyNA(x_names) && !anyDuplicated(x_names) &&
           !is.null(ref_names) && !anyNA(ref_names) && !anyDuplicated(ref_names)) {
@@ -1068,7 +1123,7 @@ phenotype_value <- function(x, qtn, effect, h2 = NULL, var_e = NULL,
   # G x E (AlphaSimR addTraitAG / calcPheno): slope s_i on the fixed scale, times
   # the trial's covariate w = qnorm(env, sd = sqrt(var_env)), with sd 1 when
   # var_env = 0 (AlphaSimR then stores envVar = 1). Validated before any draw.
-  gx <- .gxe_args(x, qtn, gxe, gxe_intercept, env, var_env)
+  gx <- .gxe_args(rx, gxe, gxe_intercept, env, var_env)
   # Independent residual e ~ N(0, ve): var_e is the fixed variance *parameter*, so
   # e is drawn (not sample-rescaled) -- it is genuinely normal, works for n = 1,
   # and is uncorrelated with g in expectation. The seed draw restores the RNG.
@@ -1129,7 +1184,7 @@ phenotype_value <- function(x, qtn, effect, h2 = NULL, var_e = NULL,
 #' no environmental main effect beyond the slopes (AlphaSimR stores envVar = 1).
 #' @keywords internal
 #' @noRd
-.gxe_args <- function(x, qtn, gxe, gxe_intercept, env, var_env) {
+.gxe_args <- function(r, gxe, gxe_intercept, env, var_env) {
   if (is.null(gxe)) {
     if (!is.null(env) || !identical(var_env, 0) ||
         !identical(gxe_intercept, 0)) {
@@ -1151,7 +1206,7 @@ phenotype_value <- function(x, qtn, effect, h2 = NULL, var_e = NULL,
          "number.", call. = FALSE)
   }
   slope <- tryCatch(
-    gxe_value(x, qtn, gxe, gxe_intercept),
+    .score_gxe(r, gxe, gxe_intercept),
     error = function(err) {
       stop(sub("^gxe_value\\(\\): `effect`", "phenotype_value(): `gxe`",
                sub("^gxe_value\\(\\): `intercept`",

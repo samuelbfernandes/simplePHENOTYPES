@@ -35,6 +35,12 @@ slot, in slot (draw) order: \code{slot} (1..\code{n}, the position in the return
 disambiguated), \code{index} (its position in \code{pop}) and \code{name} (the unique id the
 slot has in the returned \code{Population}). It is the same for both methods and is
 dropped by operations that rebuild the \code{Population} (\code{c()}, subsetting).
+When \code{ocs} was computed on a \code{phenotype_sim}, the parents also carry its
+trait, exactly as the individuals returned by \code{\link[=select_ind]{select_ind()}} do (see
+\code{\link[=population_trait]{population_trait()}}), so the next \code{\link[=simulate_phenotype]{simulate_phenotype()}} stage on their
+progeny reuses it (\code{refit = FALSE}) instead of fitting a new one. (Not with
+\code{vary_qtn = TRUE} and \code{rep > 1}: the trait is the first replication's
+architecture, so the parents then carry none.)
 }
 \description{
 Turns continuous \code{\link[=optimum_contribution]{optimum_contribution()}} contributions into a concrete set of

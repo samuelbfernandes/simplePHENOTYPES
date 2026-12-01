@@ -130,6 +130,14 @@ gamete_masks_core <- function(loci_per_chr, positions, chiasmata, counts, flips)
 #' @noRd
 stable_hash_core <- function(x) .Call(wrap__stable_hash_core, x)
 
+#' Founder pedigree hashes straight from integer strand columns.
+#' @param prefix Character vector, the canonical text before each founder's strands.
+#' @param cis,trans Integer matrices (markers x founders) of whole numbers 0..9.
+#' @param nrow Number of markers.
+#' @return Character vector of 32-digit lower-case hex hashes.
+#' @noRd
+founder_hash_core <- function(prefix, cis, trans, nrow) .unwrap_extendr(.Call(wrap__founder_hash_core, prefix, cis, trans, nrow), "founder_hash_core")
+
 #' Coalescent haplotypes of one chromosome (SMC', DECISION-050).
 #'
 #' Returns list(pos, hap, n_total, tmrca, length): `pos` in [0, 1); `hap` an

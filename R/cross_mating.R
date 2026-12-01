@@ -418,6 +418,7 @@
   total <- sum(n)
   cis <- res$cis
   trans <- res$trans
+  res <- NULL     # drop the second reference so dim<- reshapes in place (no copy)
   dim(cis) <- dim(trans) <- c(nrow(strands), total)
   list(cis = cis, trans = trans, rng_state = state, rng_after = after,
        draws = draws)
@@ -658,18 +659,22 @@ selfcross <- function(parent, n = 1, seed = NULL, interference = NULL) {
 #' marker. This is the one-generation route to a fully inbred line, and the
 #' result contains no heterozygotes at all.
 #'
-#' @section Many doubled-haploid families in one call:
-#' `double_haploid()` takes one parent. To make doubled haploids from many
-#' parents (or many families from one) call [mate()] with a plan whose rows have
-#' `design = "dh"`, e.g.
-#' `mate(data.frame(mother = ids, father = ids, n = 100, design = "dh"), pop)`:
-#' all rows are executed in one pass through the Rust core, with the same random
-#' draws, in the same order, and the same progeny and pedigree as calling
-#' `double_haploid()` on each parent in turn under one seed, at a fraction of the
-#' cost per call (see [mate()]).
+#' @section Many parents in one call:
+#' `parent` may hold several individuals: `n` doubled haploids are then made
+#' from **each** of them, in one pass through the Rust core (the batched path of
+#' [mate()]) into one preallocated output, with no per-parent loop or pooling in
+#' R. The meioses are drawn parent after parent, in the order of `parent`, so
+#' the result has the same genotypes, pedigree keys and random stream as calling
+#' `double_haploid()` on each parent in turn under one seed and pooling the
+#' results with [c.Population()]; only the ids differ (`dh_1`, `dh_2`, ... over
+#' all progeny, in parent order) and `origin`. For other plans (several
+#' families per parent, crosses) call [mate()] directly.
 #'
 #' @inheritParams selfcross
-#' @return A `Population` of `n` fully homozygous progeny.
+#' @param parent a `Population` of one or more individuals (see "Many parents in
+#'   one call").
+#' @param n doubled haploids **per parent**.
+#' @return A `Population` of `n` fully homozygous progeny per parent.
 #' @seealso [cross()], [selfcross()]
 #' @references
 #' Toledo, F.H., Perez-Rodriguez, P., Crossa, J. and Burgueno, J. (2019). isqg:
@@ -684,6 +689,18 @@ selfcross <- function(parent, n = 1, seed = NULL, interference = NULL) {
 #' # No heterozygotes by construction:
 #' any(dosages(dh) == 0)
 double_haploid <- function(parent, n = 1, seed = NULL, interference = NULL) {
+  .check_population(parent)
+  if (n_individuals(parent) > 1L) {
+    n <- .validate_count(n, "n", minimum = 1L)
+    interference <- .check_interference(interference, "double_haploid")
+    plan <- data.frame(mother = parent$ids, father = parent$ids, n = n,
+                       design = "dh", stringsAsFactors = FALSE)
+    out <- mate(plan, parent, seed = seed, prefix = "dh",
+                interference = interference)
+    attr(out, "plan") <- NULL
+    out$origin <- paste0("double_haploid(", n_individuals(parent), " parents)")
+    return(out)
+  }
   .check_single(parent, "parent")
   .mate(parent, parent, n, "dh", seed,
         origin = paste0("double_haploid(", parent$ids, ")"),

@@ -244,11 +244,12 @@ test_that("mating is reproducible from a seed and varies without one", {
   expect_identical(a, b)
 })
 
-test_that("mating functions require a single individual per parent", {
+test_that("cross() and selfcross() require a single individual per parent", {
   pop <- as_population(G, individuals = 1:3)
   expect_error(cross(pop, pop[1]), "exactly one individual")
   expect_error(selfcross(pop), "exactly one individual")
-  expect_error(double_haploid(pop), "exactly one individual")
+  # double_haploid() takes many parents (one family each); see test-bd-perf.R
+  expect_s3_class(double_haploid(pop, n = 2, seed = 1), "Population")
   expect_error(cross(pop[1], pop[2], n = 0), "positive")
 })
 
