@@ -1,3 +1,11 @@
+## Open from the fit_rrblup() Codex review (2026-11-30, not part of SPEC-0035)
+
+- [ ] `.tx_estimate_kappa()` (R/transcriptome_mimic.R) applies the genetic trans correction with the *mean* cis fraction,
+      `mean(sqrt(h2 (1 - mean(omega))))^2`, where its own documentation has the per-gene
+      `mean(sqrt(h2 (1 - omega)))^2`; the caller averages `cis_fraction` before passing it. Example: `h2 = 0.5`,
+      `omega = rep(0:1, 20)` subtracts 0.25 instead of 0.125 (kappa 0.182 vs 0.432). Needs a decision (pass per-gene
+      `omega`, or restrict to a scalar cis fraction and say so) and a Codex theory review.
+
 ## PRIORITY — requests from breedingDesigner SPEC-0035 (2026-11-22): Program 4 performance & memory parity with AlphaSimR
 
 Evidence from the 100-replicate Bančič Program 4 (Figure 6) AHPCC benchmark (`10 chr × 1,400 loci = 14,000` loci, `10,000` DH/year, `1,120 × 4,000` SNP training set, 40 years × 3 scenarios, single-threaded MKL BLAS):
@@ -11,8 +19,9 @@ Evidence from the 100-replicate Bančič Program 4 (Figure 6) AHPCC benchmark (`
 - [x] **2. Vectorized multi-parent `double_haploid(pop, n = ...)` in Rust.**
       Currently `double_haploid()` requires a single-individual `parent`, forcing callers (`breedingDesigner:::.each_progeny()`) to loop 100× in R (`1.21 s`, `1.36 GB` list) and pool with `do.call(c, kids)` (`0.38 s`, `1.08 GB` copy; `2.4 GB` transient peak vs. AlphaSimR `makeDH()` `0.64 s`, `34.5 MB`). Extend the single-call Rust `mate_many_core` path to accept a multi-individual `Population` directly and preallocate one output matrix.
       *Done 2026-11-30: `double_haploid(pop, n)` takes a multi-individual Population and runs the existing batched `mate()` path (identical draws, keys and genotypes to the single-parent loop; no R loop, no `do.call(c, ...)`); 100 × 100 DH on 14,000 loci 1.37 s → 0.97 s. The Rust meiosis dominates what is left, so the remaining gap to AlphaSimR is the Tier-2 storage work.*
-- [ ] **3. Compiled REML RR-BLUP solver (Rust / BLAS-LAPACK).**
+- [x] **3. Compiled REML RR-BLUP solver (Rust / BLAS-LAPACK).**
       In the 40 GS years per replicate, R-level `rrBLUP::mixed.solve(y, Z)` on `1,120 × 4,000` SNPs takes `5.81 s`/year (`~232 s`/rep) vs. `AlphaSimR::RRBLUP` `2.97 s`/year (`~120 s`/rep). A compiled REML solver operating directly on the SNP chip dosages (or `K = tcrossprod(X)` via `dsyrk` + `dsyevd`) halves GS fit time.
+      *Done 2026-11-30 (DECISION-052): `fit_rrblup(y, Z, X)` in R BLAS/LAPACK (no Rust); 1,120 x 4,000 in ~2.0 s vs `mixed.solve` 6.1 s (reference BLAS, M-series); parity <= 6e-7 relative. Codex theory review owed; BD-side swap of the `mixed.solve` calls not done.*
 
 **Tier 2 — Full AlphaSimR speed & memory parity (`~120–150 s`/rep, `< 1 GB` RAM):**
 - [ ] **4. Bit-packed `raw` haplotypes in `Population` (`1 bit`/allele = `2 bits`/diploid locus).**
