@@ -25,6 +25,26 @@
       `mean(sqrt(h2 (1 - omega)))^2`; the caller averages `cis_fraction` before passing it. Example: `h2 = 0.5`,
       `omega = rep(0:1, 20)` subtracts 0.25 instead of 0.125 (kappa 0.182 vs 0.432). Needs a decision (pass per-gene
       `omega`, or restrict to a scalar cis fraction and say so) and a Codex theory review.
+## PRIORITY — bug from the PH plant-height project (2026-11-30): `filter_geno(indep_pairwise =)` runs out of memory on real chromosomes
+
+- [ ] **LD pruning builds a full marker x marker matrix per chromosome.** `.ld_sweep()` (`R/qc_filter_geno.R:524`)
+      computes `gmat <- dose_chr %*% t(dose_chr)` (line 556), then `covm`, `vrm`, `r2m`, `cmat` and `abs_r`, each
+      n x n for the whole chromosome; the NA path (line 567) does the same with `cor(t(dose_chr))`. Memory is
+      O(n^2) per chromosome, although `--indep-pairwise W S r2` only ever compares markers inside one window.
+      - Evidence: PH job 257949 (AHPCC, simplePHENOTYPES 2.0.0.9003), sorghum WEST 842 lines,
+        `filter_geno(g, indep_pairwise = c(50, 10, 0.9), code_as = "-101")` on Chr01 (319,904 MAC 20 markers):
+        `Error: cannot allocate vector of size 762.5 Gb` (= 319,904^2 x 8 bytes) after 25 min. Every sorghum
+        chromosome has 170-320k markers; maize US-NAM chromosomes fail the same way. A chromosome of n markers
+        needs about 6 x 8 n^2 bytes, so the function only works below ~20-30k markers per chromosome.
+      - Fix: compute r (and r2) only for the pairs inside the current window, as PLINK does: per window, take
+        `dose_chr[idx, ]` (window rows only), centre and scale, and form the window x window correlation
+        (`tcrossprod`), or a banded store of width `window`. `cor_sub()`, the VIF path and kb windows must read
+        from that store. Keep results identical to the current code (and to PLINK 1.9 `--indep-pairwise` on
+        complete calls): add a test that compares the new and old functions on a small chromosome, including
+        NA calls, monomorphic markers, kb windows and `indep_pairphase`/`indep`; and a memory test (e.g. 200k
+        markers x 100 lines must finish in well under 1 GB).
+      - Blocks: PH `prep_genotypes()` (genotype prep with simplePHENOTYPES only, SPEC-scripts D3') and its
+        comparison with the old PLINK prep (`setup/compare_genotype_prep.R`).
 
 
 ## PRIORITY — requests from breedingDesigner SPEC-0035 (2026-11-22): Program 4 performance & memory parity with AlphaSimR
