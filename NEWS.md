@@ -1,5 +1,33 @@
 # simplePHENOTYPES (development version)
 
+## Performance and memory for breedingDesigner (SPEC-0035 quick wins)
+
+* `dosages(x, loci = )` builds only the requested rows (`cis[idx, ] + trans[idx, ] - 1L`).
+  `additive_value()`, `genotypic_value()`, `gxe_value()` and `phenotype_value()` use it, so none of them
+  builds the full markers x individuals matrix, and `phenotype_value(gxe = )` reads the causal rows once
+  instead of twice. Values are identical to before; at 10,000 x 14,000 with 1,400 causal loci
+  `phenotype_value(gxe = )` takes 0.14 s instead of 0.88 s.
+* `double_haploid(parent, n)` accepts a `Population` of many individuals and makes `n` doubled haploids
+  from each in one call through the batched Rust path of `mate()`, into one output (no per-parent R loop,
+  no `c()` pooling). Genotypes, pedigree keys and the random stream are identical to looping single
+  parents under one seed; only the ids (`dh_1`, `dh_2`, ... over all progeny) and `origin` differ. The
+  batched path no longer holds a second copy of the progeny matrices while naming them. 100 parents x 100
+  doubled haploids on 14,000 loci: 1.37 s -> 0.97 s (release build), with less transient memory. A
+  single-individual `parent` behaves as before.
+* `sample_parents()` passes the trait of the phenotype the `optimum_contribution()` merit was ranked on to
+  the parents, as `select_ind()` does for its selected individuals (DECISION-048), so in ph -> OCS ->
+  `sample_parents()` -> DH -> ph2 the next `simulate_phenotype()` stage reuses the trait (`refit = FALSE`)
+  instead of fitting a new one and a new residual variance. An `ocs` object from a phenotype carries
+  the trait (but not when the merit is from replication > 1 of a `vary_qtn = TRUE` simulation, whose
+  architecture differs from the stored first replication's: the parents then carry none), whatever its
+  `merit` (a numeric merit included, as `select_ind()` does); one built on a `Population` leaves the
+  population's trait as it was.
+* Founder pedigree keys (`as_population()`, `population_from_haplotypes()`) are hashed column by column in
+  the Rust core instead of through per-founder strand strings. The keys are byte-for-byte the same as
+  before (same canonical text, same FNV-1a-128), so saved populations, pedigrees and every consumer of a
+  key are unaffected; the 14,000-marker keys take 0.18 s for 2,000 individuals (0.56 s before) and 0.90 s
+  for 10,000 (2.58 s before). A strand with values outside 0..9 keeps the generic path.
+
 ## Compiled-BLAS REML RR-BLUP
 
 * New `fit_rrblup(y, Z, X = NULL)`: REML ridge-regression BLUP of marker effects, a one-for-one replacement
