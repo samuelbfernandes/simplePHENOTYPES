@@ -2247,6 +2247,7 @@ asserted with nested `expect_warning()`. `test-v130-parity.R` and the RDS refere
 | 048 | A `Population` carries its trait (`select_ind()` stores loci, effects, base layer center/sd, `var_e = 1 - h2`; crossing / `[` / `c()` / `mate()` pass it when shared; `population_trait()`); `simulate_phenotype(refit = NULL)` = `FALSE` for a population with a trait (reuse it: fixed genetic scale and residual variance, so h2 changes; `h2` / `n_qtn` warn, layer verbs ignored) else `TRUE` (fit to `h2`, unchanged for marker data / GWAS); additive + dominance + epistasis (epistatic loci keep their base-population centering; vqtl / transcriptome / complex store none); scheme `residual =` argument removed | locked (2026-10-03) |
 | 049 | Fixed-scale G x E: `gxe_value(x, qtn, effect, intercept)`; `phenotype_value(gxe, gxe_intercept, env, var_env)` = AlphaSimR `addTraitAG`/`calcPheno` (`y = g + s qnorm(env, sd) + e`, sd 1 when `var_env = 0`, `env = NULL` drawn by `runif` before the residual); G x E excluded from `h2` and `genetic_value`; default stream unchanged; exact AlphaSimR parity (<= 3e-15) | locked (2026-10-03) |
 | 050 | Coalescent founders: full MaCS-style SMC' core in Rust with its own xoshiro256++ PRNG seeded per chromosome from R (only exception to DECISION-006/012; founder generator is off the isqg parity path) | implemented (2026-10-04): `founders_coalescent()` |
+| 052 | `fit_rrblup(y, Z, X)`: exported REML RR-BLUP in `mixed.solve()`'s names and scaling (not a `predict_ebv()` option: plain matrices, variances estimated); reuses the EMMA 1-D search of `.greml_h2()` (now `.reml_search()`) with a fixed-effects `X`; one eigendecomposition of `ZZ'` (n <= m) or SVD of `Z` (n > m); R BLAS/LAPACK, no Rust | implemented (2026-11-30); Codex theory review owed |
 
 ## DECISION-051: Residual sampling mode (2026-10-07)
 
@@ -2258,3 +2259,98 @@ normal draws; entry means retain the `1/sqrt(reps)` scaling. vQTL conditional
 variances are normalized using genotype-dependent weights, not sampled residual
 moments. Stored population traits inherit the mode unless explicitly overridden.
 Genetic scaling and the legacy `create_phenotypes()` interface are unchanged.
+
+## DECISION-052: `fit_rrblup()`, a compiled-BLAS REML RR-BLUP (SPEC-0035 Tier 1 item 3, 2026-11-30)
+
+**API.** A new exported function `fit_rrblup(y, Z, X = NULL)`, not a `method = "reml"`
+option of `predict_ebv()`. `predict_ebv()` takes a `Population` and *known* variances
+(DECISION-030/032) and returns breeding values for every individual; the caller of this
+fit (breedingDesigner, per GS year) holds a plain `y`, a marker matrix `Z` and
+optionally `X`, wants the variances *estimated*, and swaps out
+`rrBLUP::mixed.solve(y, Z, X = X)` one for one. The result keeps `mixed.solve()`'s names
+and scaling (`Vu`, `Ve`, `beta`, `u`, `LL`; `lambda = Ve/Vu` added); only `K = NULL` is
+supported (the RR-BLUP case), and `u`/`beta` are plain named vectors.
+
+**Method.** No second REML: the 1-D search over `log(delta)` (grid bracket, `optimize()`,
+boundary comparison) is the one in `.greml_h2()` (EMMA, Kang et al. 2008), now the shared
+`.reml_search()`; `.greml_h2()` is unchanged in behaviour. The profile is generalized to a
+fixed-effects `X` (`A = X'H^-1 X`, `|H||A| = |X'X| prod(theta+delta)`, the identity that
+makes the objective equal `mixed.solve()`'s up to `log|X'X|`). One symmetric
+eigendecomposition of `ZZ'` when `n <= m`, the SVD of `Z` when `n > m` (the Gram eigenvalues
+of `Z'Z` lose orthonormality of the mapped basis, review round 3), `u = Z' H^-1 (y - X beta)`
+back-solved. Search range `delta in [1e-9, 1e9]` (`mixed.solve()`'s
+`bounds`), tolerance `1e-10` on `log(delta)`.
+
+**Why not Rust.** The crate has no linear-algebra dependency (vendored extendr only);
+adding one for a symmetric eigensolver is a larger, riskier change than R's LAPACK/BLAS
+(`dsyrk`-backed `tcrossprod`, `dsyevr`), which BD already links to MKL. Deterministic, no RNG, so
+DECISION-006 is not engaged.
+
+**Parity.** Against `rrBLUP::mixed.solve()` (4.6.3): `Vu`, `Ve`, `beta`, `u` agree to
+<= 6e-7 relative on n < m, n > m, with `X`, low/high h2, NA records; `LL` to 3e-7
+(`mixed.solve()` uses `pi = 3.14159` there). The residual gap is `mixed.solve()`'s coarser
+`optimize()` tolerance, not this fit. At the no-signal boundary `mixed.solve()` stops at
+`lambda = 999989991` versus the bound `1e9` here (Vu differs by 1e-5 relative, both ~0).
+
+**Independent review (Codex, 2026-11-30).** Three numerical findings, no formula or citation
+error (Endelman 2011 pp. 250, 252 checked; the Kang et al. 2008 page range is bibliographic only,
+no equation page is claimed). (1) The residual sum of squares `cc - b'A^-1 b` cancelled for a large
+response mean (`y + 1e8` moved `Vu` by 77%): now formed from the residuals, and `y` is centred when
+the constant lies in the span of `X`. (2) The shared search could miss an interior optimum between
+the grid end (+-12) and the bound (+-20): the bracket now extends to the bound (also affects the
+GREML calibrator, only where it was wrong). (3) A marker direction with eigenvalue below
+`n * eps * max` is dropped (inherent to a Gram-matrix eigensolve; markers of comparable scale are
+assumed, documented; `mixed.solve()` fails earlier). The reviewer run ended without a printed
+`THEORY:` verdict line (model-refresh timeout after the findings); a re-review of the fixes is
+recorded below when run.
+
+**Re-review of 74de489 (Codex, 2026-11-30): THEORY: FAIL (2), both fixed.** (a) The search refined only the
+bracket of the single lowest grid point and could return the no-signal bound while an interior basin was
+better (a profile with eigenvalues over 10 orders of magnitude; `mixed.solve()` misses it too): every grid
+local minimum is now refined and the best kept. (b) Centring by `mean(y)` when `X a` was only approximately
+1 changed the model: `y` now has `X b0` (the OLS fit) removed, an exact reparameterization for any `X`, and
+`beta` gets `b0` back. Both counterexamples are tests. The core GLS, variance scaling, likelihood
+normalization and references were PASS; the kappa/factor-count calibration formulas in
+`transcriptome_mimic.R` stay UNVERIFIABLE (package-specific, out of scope here). A third review of
+these two fixes is owed.
+
+**Round 3 (Codex, 2026-11-30): THEORY: FAIL (1), fixed.** For `n > m` the basis `U1 = Z V / sqrt(xi)` from
+`eigen(Z'Z)` lost orthonormality for nearly collinear markers (singular values ~1e-7: `diag(U1'U1)` =
+1, 1.035), moving `lambda` by 3.6% against the `n <= m` path; the `n > m` branch now takes the left singular
+vectors of `Z`. Test: Codex's collinear example, both branches. A fourth review of this fix is owed.
+
+**Round 4 (Codex, 2026-11-30): THEORY: FAIL (2), both fixed.** (a) The default search grid (+-12) did not
+cover its bounds (+-20), so `.greml_h2()` could report `h2 = 0` where a high-h2 basin near the lower bound
+was better (a 1469-draw seeded spectrum is the regression test): the grid now spans the bounds (a superset
+of the old points). (b) The full-rank check used `qr(X'X)` (squared condition number) and rejected a valid
+design such as `cbind(1, 1 + 1e-4 x)`; it now uses `qr(X)`. The kappa/factor-count formulas stay
+UNVERIFIABLE (package-specific). A fifth review is owed for these two fixes.
+
+**Round 5 (Codex, 2026-11-30): THEORY: FAIL (1), fixed.** Three bases of the same `col(X)` (one nearly collinear,
+`cbind(1, 1 + 1e-4 x)`) gave `lambda` 70.08 vs 106.51 and a 28% marker-effect gap: the normal equations in the
+given basis lose precision. `fit_rrblup()` now works in the orthonormal basis `X = Q R` (`beta = R^-1 beta_q`);
+`log|A|` in that basis omits `log|X'X|` exactly as `mixed.solve()` does, so `LL` is unchanged. Test: the three
+bases agree. A sixth review of this fix is owed.
+
+**Round 6 (Codex, 2026-11-30): THEORY: FAIL (1), fixed.** Markers inside `col(X)` (399 copies of a design column)
+moved `Vu` by 2% because the eigenspectrum of the unprojected `ZZ'` fed the profile. `fit_rrblup()` now
+uses the error-contrast form `mixed.solve()` uses: `y` and `Z` are projected off the orthonormal basis `Q` of
+`X`, the p `col(X)` directions are removed from the spectrum (pushed to an isolated top eigenvalue and dropped),
+`u = Zp'(Zp Zp' + delta I)^-1 yr` and `Q'(y - Z u) = Rx beta`. No `X'H^-1 X` solve remains. In the
+near-noise-free regime (optimum `delta` < 1e-5 of the largest eigenvalue, where an eigensolve has only absolute
+error) the spectrum is recomputed by SVD. 1,120 x 4,000 still ~1.8 s. A seventh review of this fix is owed.
+
+**Round 7 (Codex, 2026-11-30): THEORY: FAIL (1), fixed.** With `Z` wholly inside `col(X)` (`fit_rrblup(1:3,
+matrix(1, 3, 3))`) `Zp` is rounding noise, the isolated eigenvalue `2 trace(Kp)` was itself noise, and the dropped
+eigenvectors were not the `col(X)` directions (`Ve` 0.951 vs the exact 1). The isolating eigenvalue is now
+`2 |Z|_F^2` (scale-natural), `y` and `Z` are projected twice, the SVD keep-threshold is relative to `|Z|_F`, and the
+SVD fallback triggers on `delta < 1e-5 * that eigenvalue`. Tests: all-confounded `n <= m` and `n > m` against
+`mixed.solve()`. An eighth review is owed.
+
+**Round 8 (Codex, 2026-11-30): THEORY: FAIL (2); one fixed, one out of scope.** (O2, fixed) The help page claimed
+agreement with `mixed.solve()` without qualification; on a multimodal profile `mixed.solve()` returns the
+no-signal bound (`LL` -3.0339) where `fit_rrblup()` finds the better interior optimum (-3.0219): the claim is now
+limited to single-basin profiles. (O1, not changed here) `.tx_estimate_kappa()` subtracts
+`mean(sqrt(h2 (1 - mean(omega))))^2` where the documented formula has `mean(sqrt(h2 (1 - omega)))^2` per gene (the
+caller averages `cis_fraction` first): a pre-existing, separate defect of the mimic calibrator, not touched by
+SPEC-0035 item 3; recorded in `TODO.md`. The kappa estimator remains package-specific (no primary source).

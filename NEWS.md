@@ -1,5 +1,13 @@
 # simplePHENOTYPES (development version)
 
+## Compiled-BLAS REML RR-BLUP
+
+* New `fit_rrblup(y, Z, X = NULL)`: REML ridge-regression BLUP of marker effects, a one-for-one replacement
+  for `rrBLUP::mixed.solve(y, Z, X = X)` (same result names and scaling; `K = NULL` only). It reuses the
+  EMMA-style REML search of the transcriptome GREML calibrator, with one symmetric eigendecomposition of `ZZ'`
+  (SVD of `Z` when there are more records than markers); 1,120 x 4,000 markers take about 2 s against 6 s for `mixed.solve()`
+  (DECISION-052). `rrBLUP` joins Suggests (test oracle).
+
 ## Residual sampling
 
 * `simulate_phenotype()` and `complex_phenotypes()` accept

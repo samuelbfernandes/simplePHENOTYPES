@@ -1,3 +1,32 @@
+## Open from the fit_rrblup() Codex review (2026-11-30, not part of SPEC-0035)
+
+- [ ] `.tx_estimate_kappa()` (R/transcriptome_mimic.R) applies the genetic trans correction with the *mean* cis fraction,
+      `mean(sqrt(h2 (1 - mean(omega))))^2`, where its own documentation has the per-gene
+      `mean(sqrt(h2 (1 - omega)))^2`; the caller averages `cis_fraction` before passing it. Example: `h2 = 0.5`,
+      `omega = rep(0:1, 20)` subtracts 0.25 instead of 0.125 (kappa 0.182 vs 0.432). Needs a decision (pass per-gene
+      `omega`, or restrict to a scalar cis fraction and say so) and a Codex theory review.
+
+## PRIORITY — requests from breedingDesigner SPEC-0035 (2026-11-22): Program 4 performance & memory parity with AlphaSimR
+
+Evidence from the 100-replicate Bančič Program 4 (Figure 6) AHPCC benchmark (`10 chr × 1,400 loci = 14,000` loci, `10,000` DH/year, `1,120 × 4,000` SNP training set, 40 years × 3 scenarios, single-threaded MKL BLAS):
+- `BD + AlphaSimR`: mean **`131.9 s`/rep**, `MaxRSS = 0.78 GB` (`10,000` DH object = `34.5 MB`).
+- `BD + simplePHENOTYPES`: mean **`1012.6 s`/rep** (~7.7× slower), `MaxRSS = 11.3 GB` (`10,000` DH object = `1,076 MB`, 31× larger; multi-worker memory-bandwidth contention on 10 cores/node).
+
+**Tier 1 — Quick wins (no storage redesign; ~3–4× faster, ~5× less peak RAM):**
+- [ ] **1. Subset loci before materializing dosages (`dosages(pop, loci = ...)` and single-pass `phenotype_value()`).**
+      Currently `dosages(pop)[snp_chip, ]`, `additive_value()`, and `gxe_value()` materialize the full `14,000 × 10,000` `double` dosage matrix (`1.12 GB`) before subsetting — and `phenotype_value()` with `gxe` does it **twice** (`2.42 s` vs. AlphaSimR `0.00 s`; `.sp_gv()` `0.95 s`; `set_ebv()` `~1.5 s`). Add a `loci` argument to `dosages()` and index `cis[idx, ] + trans[idx, ] - 1L` directly on the requested rows, computing additive + G×E scores in a single pass.
+- [ ] **2. Vectorized multi-parent `double_haploid(pop, n = ...)` in Rust.**
+      Currently `double_haploid()` requires a single-individual `parent`, forcing callers (`breedingDesigner:::.each_progeny()`) to loop 100× in R (`1.21 s`, `1.36 GB` list) and pool with `do.call(c, kids)` (`0.38 s`, `1.08 GB` copy; `2.4 GB` transient peak vs. AlphaSimR `makeDH()` `0.64 s`, `34.5 MB`). Extend the single-call Rust `mate_many_core` path to accept a multi-individual `Population` directly and preallocate one output matrix.
+- [x] **3. Compiled REML RR-BLUP solver (Rust / BLAS-LAPACK).**
+      In the 40 GS years per replicate, R-level `rrBLUP::mixed.solve(y, Z)` on `1,120 × 4,000` SNPs takes `5.81 s`/year (`~232 s`/rep) vs. `AlphaSimR::RRBLUP` `2.97 s`/year (`~120 s`/rep). A compiled REML solver operating directly on the SNP chip dosages (or `K = tcrossprod(X)` via `dsyrk` + `dsyevd`) halves GS fit time.
+      *Done 2026-11-30 (DECISION-052): `fit_rrblup(y, Z, X)` in R BLAS/LAPACK (no Rust); 1,120 x 4,000 in ~2.0 s vs `mixed.solve` 6.1 s (reference BLAS, M-series); parity <= 6e-7 relative. Codex theory review owed; BD-side swap of the `mixed.solve` calls not done.*
+
+**Tier 2 — Full AlphaSimR speed & memory parity (`~120–150 s`/rep, `< 1 GB` RAM):**
+- [ ] **4. Bit-packed `raw` haplotypes in `Population` (`1 bit`/allele = `2 bits`/diploid locus).**
+      Replacing the two 32-bit `integer` matrices `cis` and `trans` (`8 bytes`/locus) with bit-packed `raw` bytes (`0.25 bytes`/locus, 8 loci/byte) shrinks a `10,000 × 14,000` `Population` from **`1,076 MB` → `35 MB`** (32× reduction), eliminating GC stalls and multi-core memory-bandwidth contention. *(An intermediate 1-byte `raw` representation gives a 4× reduction immediately.)*
+- [ ] **5. Fused Rust trait & prediction kernels on bit-packed haplotypes.**
+      Compute `additive_value()`, `gxe_value()`, `phenotype_value()`, and `X_chip %*% u` directly in Rust over packed haplotype bytes without expanding a dense `double` dosage matrix in R (bringing `phenotype_value()` and EBV prediction from `2.42 s` / `1.5 s` to `< 0.1 s`, matching AlphaSimR).
+
 ## PRIORITY — breedingDesigner requests (2026-10-03)
 
 - [x] **Gamma interference as the default** for every function that runs meiosis (`cross`, `selfcross`,
@@ -440,6 +469,23 @@ Source: BD `docs/BREEDING_METHODS_CATALOG.md` ("Engine:" notes).
   by the diploid-per-subgenome coding.)
 - [ ] Python package — BD's canvas already generates Python for the planned
   `simplephenotypes` API (already `docs/ROADMAP.md` §8b).
+- [ ] **`sample_parents()` stores the phenotype's trait, as `select_ind()` does** (BD request
+  2026-11-24; BD `TODO.md`, "An OCS stage that is the first selection defines no trait").
+  DECISION-048 stores the trait only in `select_ind()`. When OCS is the first selection on a
+  phenotype (ph -> ocs -> DH -> ph2), `sample_parents()` returns parents without the trait,
+  so the next phenotype stage re-fits the trait and its residual variance. Storing it makes
+  BD need no change.
+- [ ] **Vectorised founder-key hashing in `.founder_pedigree()`** (BD request 2026-11-24; BD
+  `TODO.md`, same title). `as_population()` / `population_from_haplotypes()` key each
+  individual with `paste(cis[, j], collapse = "")` + `paste(trans[, j], ...)` through
+  `vapply`: 20 s of a 34 s alphasimr DH-stress cycle on a 10,000 x 14,000 population
+  (BD `docs/validation/bancic-timing-2026-09-30-after-fix.md`). A column-wise hash in the
+  Rust core (or over packed bit strings) would take milliseconds.
+- [ ] **A `gxe()` layer in the `simulate_phenotype()` grammar** (BD request 2026-11-24; BD
+  `TODO.md`, "A G×E trait (additive-by-environment)"). `gxe_value()` and
+  `phenotype_value(gxe =, env =, var_env =)` exist (DECISION-049); BD needs the
+  variance-partition layer so a G×E trait can be declared like the other layers (Bančič
+  Program 4, BD SPEC-0005 §5C). Theory item: needs `docs/THEORY_REVIEW.md` sign-off.
 
 ---
 
