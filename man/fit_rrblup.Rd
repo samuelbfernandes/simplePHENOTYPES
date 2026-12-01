@@ -53,10 +53,13 @@ intercept): the OLS fit on \code{X} is removed from \code{y} internally and adde
 \code{beta}. The REML profile can be multimodal; every local minimum on an 83-point
 grid of \code{log(delta)} is refined.
 
-Estimates agree with \code{mixed.solve()} to its own optimizer's
-precision: it searches \eqn{\delta} with \code{optimize()}'s default tolerance, this
-function to about \code{1e-8}. When \code{Vu} is estimated at its lower bound (no
-signal), \code{Ve / Vu} is the upper bound \code{1e9} and \code{u} is ~0.
+On ordinary data (a single REML basin) estimates agree with \code{mixed.solve()} to its
+own optimizer's precision: it searches \eqn{\delta} with \code{optimize()}'s default
+tolerance, this function to about \code{1e-8}. They need not agree when the profile is
+multimodal: \code{mixed.solve()} searches one bracket and can return the
+no-signal bound where this function finds a better interior optimum (higher \code{LL}).
+When \code{Vu} is estimated at its lower bound (no signal), \code{Ve / Vu} is the upper
+bound \code{1e9} and \code{u} is ~0.
 }
 \examples{
 set.seed(1)

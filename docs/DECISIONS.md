@@ -2346,3 +2346,11 @@ eigenvectors were not the `col(X)` directions (`Ve` 0.951 vs the exact 1). The i
 `2 |Z|_F^2` (scale-natural), `y` and `Z` are projected twice, the SVD keep-threshold is relative to `|Z|_F`, and the
 SVD fallback triggers on `delta < 1e-5 * that eigenvalue`. Tests: all-confounded `n <= m` and `n > m` against
 `mixed.solve()`. An eighth review is owed.
+
+**Round 8 (Codex, 2026-11-30): THEORY: FAIL (2); one fixed, one out of scope.** (O2, fixed) The help page claimed
+agreement with `mixed.solve()` without qualification; on a multimodal profile `mixed.solve()` returns the
+no-signal bound (`LL` -3.0339) where `fit_rrblup()` finds the better interior optimum (-3.0219): the claim is now
+limited to single-basin profiles. (O1, not changed here) `.tx_estimate_kappa()` subtracts
+`mean(sqrt(h2 (1 - mean(omega))))^2` where the documented formula has `mean(sqrt(h2 (1 - omega)))^2` per gene (the
+caller averages `cis_fraction` first): a pre-existing, separate defect of the mimic calibrator, not touched by
+SPEC-0035 item 3; recorded in `TODO.md`. The kappa estimator remains package-specific (no primary source).

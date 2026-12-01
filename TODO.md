@@ -1,3 +1,11 @@
+## Open from the fit_rrblup() Codex review (2026-11-30, not part of SPEC-0035)
+
+- [ ] `.tx_estimate_kappa()` (R/transcriptome_mimic.R) applies the genetic trans correction with the *mean* cis fraction,
+      `mean(sqrt(h2 (1 - mean(omega))))^2`, where its own documentation has the per-gene
+      `mean(sqrt(h2 (1 - omega)))^2`; the caller averages `cis_fraction` before passing it. Example: `h2 = 0.5`,
+      `omega = rep(0:1, 20)` subtracts 0.25 instead of 0.125 (kappa 0.182 vs 0.432). Needs a decision (pass per-gene
+      `omega`, or restrict to a scalar cis fraction and say so) and a Codex theory review.
+
 ## PRIORITY — requests from breedingDesigner SPEC-0035 (2026-11-22): Program 4 performance & memory parity with AlphaSimR
 
 Evidence from the 100-replicate Bančič Program 4 (Figure 6) AHPCC benchmark (`10 chr × 1,400 loci = 14,000` loci, `10,000` DH/year, `1,120 × 4,000` SNP training set, 40 years × 3 scenarios, single-threaded MKL BLAS):

@@ -39,10 +39,13 @@
 #'   `beta`. The REML profile can be multimodal; every local minimum on an 83-point
 #'   grid of `log(delta)` is refined.
 #'
-#'   Estimates agree with `mixed.solve()` to its own optimizer's
-#'   precision: it searches \eqn{\delta} with `optimize()`'s default tolerance, this
-#'   function to about `1e-8`. When `Vu` is estimated at its lower bound (no
-#'   signal), `Ve / Vu` is the upper bound `1e9` and `u` is ~0.
+#'   On ordinary data (a single REML basin) estimates agree with `mixed.solve()` to its
+#'   own optimizer's precision: it searches \eqn{\delta} with `optimize()`'s default
+#'   tolerance, this function to about `1e-8`. They need not agree when the profile is
+#'   multimodal: `mixed.solve()` searches one bracket and can return the
+#'   no-signal bound where this function finds a better interior optimum (higher `LL`).
+#'   When `Vu` is estimated at its lower bound (no signal), `Ve / Vu` is the upper
+#'   bound `1e9` and `u` is ~0.
 #' @references
 #' Endelman JB (2011) Ridge regression and other kernels for genomic selection
 #'   with R package rrBLUP. \emph{The Plant Genome} 4:250--255.
