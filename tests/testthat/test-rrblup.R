@@ -116,3 +116,33 @@ test_that(".reml_search finds an interior optimum between the grid end and the b
   expect_equal(s$at, "interior")
   expect_equal(s$ld, 15, tolerance = 1e-4)
 })
+
+test_that("a multimodal REML profile returns the best basin (review: no-signal boundary)", {
+  xi <- c(3.334e-10, 2.963e-9, 9.945e-9, 7.461e-7, .04652, .1754, 2.757, 5.021)
+  a <- c(1.137e-10, 6.036e-6, .02072, 2.344e-7, .9762, .000195, .00291, 1.613e-10)
+  Q <- qr.Q(qr(matrix(1, 9, 1)), complete = TRUE)
+  W <- matrix(1)
+  for (i in 1:4) W <- rbind(cbind(W, W), cbind(W, -W))
+  Z <- Q %*% diag(sqrt(c(1, xi))) %*% W[1:9, ] / 4
+  y <- drop(Q[, -1] %*% sqrt(a))
+  f <- fit_rrblup(y, Z)
+  expect_lt(f$lambda, 1e-2)                       # the interior basin, not the 1e9 bound
+  expect_equal(f$lambda, 0.001041059, tolerance = 1e-4)
+  expect_equal(f$Vu, 5.054499, tolerance = 1e-4)
+  # (mixed.solve() itself returns the boundary here, so it is no oracle for this case)
+})
+
+test_that("a near-constant X column is not mistaken for the intercept (review)", {
+  x <- seq(-1, 1, length.out = 8)
+  Z <- cbind(x, rep(c(-1, 1), 4)); X <- matrix(1 + 5e-9 * x, 8, 1)
+  y <- 1e9 + 3 * x + c(-1, 0, 1, 0, -1, 0, 1, 0)
+  f <- fit_rrblup(y, Z, X)
+  # exact reparameterization: removing any X b0 from y moves only beta
+  g <- fit_rrblup(y - drop(X * 1e9), Z, X)
+  expect_equal(f$lambda, g$lambda, tolerance = 1e-6)
+  expect_equal(f$u, g$u, tolerance = 1e-6)
+  expect_equal(unname(f$beta), unname(g$beta) + 1e9, tolerance = 1e-9)
+  skip_if_not_installed("rrBLUP")
+  r <- rrBLUP::mixed.solve(y, Z = Z, X = X)
+  expect_equal(unname(f$u), as.numeric(r$u), tolerance = 1e-3)
+})

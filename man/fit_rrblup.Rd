@@ -47,8 +47,9 @@ Markers should be on comparable scales: a marker direction whose
 treated as zero, so a column about \code{1e-8} times the scale of the others carries
 no effect (\code{mixed.solve()} loses such columns earlier). A constant added to \code{y}
 does not change the fit when the constant is in the span of \code{X} (the default
-intercept): \code{y} is centred internally and \code{beta} is returned on the original
-scale.
+intercept): the OLS fit on \code{X} is removed from \code{y} internally and added back to
+\code{beta}. The REML profile can be multimodal; every local minimum on an 83-point
+grid of \code{log(delta)} is refined.
 
 Estimates agree with \code{mixed.solve()} to its own optimizer's
 precision: it searches \eqn{\delta} with \code{optimize()}'s default tolerance, this

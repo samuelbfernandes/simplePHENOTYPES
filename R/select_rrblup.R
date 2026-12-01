@@ -33,8 +33,9 @@
 #'   treated as zero, so a column about `1e-8` times the scale of the others carries
 #'   no effect (`mixed.solve()` loses such columns earlier). A constant added to `y`
 #'   does not change the fit when the constant is in the span of `X` (the default
-#'   intercept): `y` is centred internally and `beta` is returned on the original
-#'   scale.
+#'   intercept): the OLS fit on `X` is removed from `y` internally and added back to
+#'   `beta`. The REML profile can be multimodal; every local minimum on an 83-point
+#'   grid of `log(delta)` is refined.
 #'
 #'   Estimates agree with `mixed.solve()` to its own optimizer's
 #'   precision: it searches \eqn{\delta} with `optimize()`'s default tolerance, this
@@ -79,10 +80,9 @@ fit_rrblup <- function(y, Z, X = NULL) {
   if (qr(XtX)$rank < p) stop("fit_rrblup(): `X` is not of full column rank.", call. = FALSE)
   if (df < 1L) stop("fit_rrblup(): need more records than fixed effects.", call. = FALSE)
 
-  # y -> y - c is absorbed by beta when the constant is in the span of X (1 = X a,
-  # beta -> beta - c a): centre y so a large mean cannot cost precision
-  a <- qr.coef(qr(X), rep(1, n)); shift <- 0
-  if (!anyNA(a) && max(abs(X %*% a - 1)) < 1e-8) { shift <- mean(y); y <- y - shift }
+  # y -> y - X b0 is absorbed by beta -> beta - b0 for any b0 (REML is invariant):
+  # remove the OLS fit so a large mean (or any large X effect) costs no precision
+  b0 <- qr.coef(qr(X), y); y <- y - drop(X %*% b0)
 
   # Spectral decomposition of K = ZZ' on its range: U1 (n x r) orthonormal, xi > 0
   # (n <= m: all n eigenvectors of ZZ'; n > m: those of Z'Z with xi > tol, mapped
@@ -132,7 +132,7 @@ fit_rrblup <- function(y, Z, X = NULL) {
   Vu <- f$rss / df
   # `mixed.solve()` drops the constant log|X'X| from the REML objective
   obj <- f$obj - as.numeric(determinant(XtX, logarithm = TRUE)$modulus)
-  beta <- beta + shift * a                         # back to the uncentred y
+  beta <- beta + b0                                 # back to the original y
   names(u) <- colnames(Z); names(beta) <- colnames(X)
   list(Vu = Vu, Ve = d * Vu, beta = beta, u = u,
        LL = -0.5 * (obj + df + df * log(2 * pi / df)), lambda = d)

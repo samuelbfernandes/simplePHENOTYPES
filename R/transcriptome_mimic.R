@@ -104,11 +104,16 @@
 .reml_search <- function(negll, grid = seq(-12, 12, length.out = 25),
                          bounds = c(-20, 20), tol = .Machine$double.eps^0.25) {
   gv <- vapply(grid, negll, numeric(1))
-  j  <- which.min(gv)
-  # at a grid end the optimum may lie between it and the bound: bracket to the bound
-  lo <- if (j == 1L) bounds[1] else grid[j - 1L]
-  hi <- if (j == length(grid)) bounds[2] else grid[j + 1L]
-  opt <- stats::optimize(negll, c(lo, hi), tol = tol)
+  # the profile need not be unimodal: refine every grid local minimum (a grid end
+  # brackets to its bound) and keep the best
+  ng <- length(grid)
+  loc <- which(gv <= c(Inf, gv[-ng]) & gv <= c(gv[-1L], Inf))
+  opts <- lapply(loc, function(j) {
+    lo <- if (j == 1L) bounds[1] else grid[j - 1L]
+    hi <- if (j == ng) bounds[2] else grid[j + 1L]
+    stats::optimize(negll, c(lo, hi), tol = tol)
+  })
+  opt <- opts[[which.min(vapply(opts, function(o) o$objective, numeric(1)))]]
   cand <- c(opt$objective, negll(bounds[1]), negll(bounds[2]))
   best <- which.min(cand)
   list(ld = if (best == 1L) opt$minimum else bounds[best - 1L],

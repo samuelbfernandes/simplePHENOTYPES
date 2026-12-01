@@ -2302,3 +2302,13 @@ GREML calibrator, only where it was wrong). (3) A marker direction with eigenval
 assumed, documented; `mixed.solve()` fails earlier). The reviewer run ended without a printed
 `THEORY:` verdict line (model-refresh timeout after the findings); a re-review of the fixes is
 recorded below when run.
+
+**Re-review of 74de489 (Codex, 2026-11-30): THEORY: FAIL (2), both fixed.** (a) The search refined only the
+bracket of the single lowest grid point and could return the no-signal bound while an interior basin was
+better (a profile with eigenvalues over 10 orders of magnitude; `mixed.solve()` misses it too): every grid
+local minimum is now refined and the best kept. (b) Centring by `mean(y)` when `X a` was only approximately
+1 changed the model: `y` now has `X b0` (the OLS fit) removed, an exact reparameterization for any `X`, and
+`beta` gets `b0` back. Both counterexamples are tests. The core GLS, variance scaling, likelihood
+normalization and references were PASS; the kappa/factor-count calibration formulas in
+`transcriptome_mimic.R` stay UNVERIFIABLE (package-specific, out of scope here). A third review of
+these two fixes is owed.
