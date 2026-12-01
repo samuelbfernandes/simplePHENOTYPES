@@ -522,6 +522,10 @@
         "prediction-custom-k"
       ]
     },
+    "fit_rrblup": {
+      "chapter": "prediction",
+      "examples": []
+    },
     "prediction_accuracy": {
       "chapter": "prediction",
       "examples": [
