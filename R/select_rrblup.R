@@ -12,9 +12,9 @@
 #' The REML profile depends on \eqn{\delta = V_e / V_u} only, through the
 #' eigenvalues of \eqn{K = ZZ'}, so one symmetric eigendecomposition serves the
 #' whole 1-D search (Kang et al. 2008, EMMA; the same search as the GREML
-#' heritability in [simulate_transcriptome()]). It is done on whichever Gram
-#' matrix is smaller: \eqn{ZZ'} (`n x n`) when `n <= m`, \eqn{Z'Z} (`m x m`)
-#' otherwise; the marker effects are back-solved as \eqn{u = Z' H^{-1}(y - X\beta)},
+#' heritability in [simulate_transcriptome()]). The spectrum comes from
+#' \eqn{ZZ'} (`n x n`, one symmetric eigendecomposition) when `n <= m` and from the
+#' SVD of `Z` otherwise; the marker effects are back-solved as \eqn{u = Z' H^{-1}(y - X\beta)},
 #' \eqn{H = ZZ' + \delta I}. The search runs over
 #' \eqn{\delta \in [10^{-9}, 10^{9}]}, the range `mixed.solve()` uses.
 #'
@@ -28,10 +28,11 @@
 #'   `u` (marker effects, length `m`; named by `colnames(Z)`) and `LL` (the REML
 #'   log-likelihood on the scale `mixed.solve()` reports). `lambda` = `Ve / Vu`
 #'   is added.
-#' @details Markers should be on comparable scales: a marker direction whose
-#'   `Z'Z` (or `ZZ'`) eigenvalue is below about `n * 2e-16` of the largest is
-#'   treated as zero, so a column about `1e-8` times the scale of the others carries
-#'   no effect (`mixed.solve()` loses such columns earlier). A constant added to `y`
+#' @details Markers should be on comparable scales: for `n > m` a singular value of
+#'   `Z` below about `max(n, m) * 2e-16` of the largest is treated as zero; for
+#'   `n <= m` the `ZZ'` eigenvalues carry an absolute error of about `1e-16` of the
+#'   largest, so a direction that small is not resolved (`mixed.solve()` loses such
+#'   directions earlier). A constant added to `y`
 #'   does not change the fit when the constant is in the span of `X` (the default
 #'   intercept): the OLS fit on `X` is removed from `y` internally and added back to
 #'   `beta`. The REML profile can be multimodal; every local minimum on an 83-point
@@ -85,16 +86,17 @@ fit_rrblup <- function(y, Z, X = NULL) {
   b0 <- qr.coef(qr(X), y); y <- y - drop(X %*% b0)
 
   # Spectral decomposition of K = ZZ' on its range: U1 (n x r) orthonormal, xi > 0
-  # (n <= m: all n eigenvectors of ZZ'; n > m: those of Z'Z with xi > tol, mapped
-  # to U1 = Z V / sqrt(xi)). Directions outside the range have K-eigenvalue 0.
+  # (n <= m: all n eigenvectors of ZZ'; n > m: the left singular vectors of Z with
+  # d > tol). Directions outside the range have K-eigenvalue 0.
   if (n <= m) {
     e <- eigen(tcrossprod(Z), symmetric = TRUE)
     xi <- pmax(e$values, 0); U1 <- e$vectors
   } else {
-    e <- eigen(crossprod(Z), symmetric = TRUE)
-    keep <- e$values > max(e$values[1L], 0) * max(n, m) * .Machine$double.eps
-    xi <- e$values[keep]
-    U1 <- Z %*% sweep(e$vectors[, keep, drop = FALSE], 2L, sqrt(xi), "/")
+    # SVD of Z, not eigen(Z'Z): U1 stays orthonormal and small singular values
+    # keep their relative accuracy (squaring the spectrum loses both)
+    sv <- svd(Z, nu = m, nv = 0)
+    keep <- sv$d > sv$d[1L] * max(n, m) * .Machine$double.eps
+    xi <- sv$d[keep]^2; U1 <- sv$u[, keep, drop = FALSE]
   }
   Xr <- crossprod(U1, X); eta <- drop(crossprod(U1, y))
   # the null part (n - r directions, K-eigenvalue 0) enters as exact sums over

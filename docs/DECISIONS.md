@@ -2247,7 +2247,7 @@ asserted with nested `expect_warning()`. `test-v130-parity.R` and the RDS refere
 | 048 | A `Population` carries its trait (`select_ind()` stores loci, effects, base layer center/sd, `var_e = 1 - h2`; crossing / `[` / `c()` / `mate()` pass it when shared; `population_trait()`); `simulate_phenotype(refit = NULL)` = `FALSE` for a population with a trait (reuse it: fixed genetic scale and residual variance, so h2 changes; `h2` / `n_qtn` warn, layer verbs ignored) else `TRUE` (fit to `h2`, unchanged for marker data / GWAS); additive + dominance + epistasis (epistatic loci keep their base-population centering; vqtl / transcriptome / complex store none); scheme `residual =` argument removed | locked (2026-10-03) |
 | 049 | Fixed-scale G x E: `gxe_value(x, qtn, effect, intercept)`; `phenotype_value(gxe, gxe_intercept, env, var_env)` = AlphaSimR `addTraitAG`/`calcPheno` (`y = g + s qnorm(env, sd) + e`, sd 1 when `var_env = 0`, `env = NULL` drawn by `runif` before the residual); G x E excluded from `h2` and `genetic_value`; default stream unchanged; exact AlphaSimR parity (<= 3e-15) | locked (2026-10-03) |
 | 050 | Coalescent founders: full MaCS-style SMC' core in Rust with its own xoshiro256++ PRNG seeded per chromosome from R (only exception to DECISION-006/012; founder generator is off the isqg parity path) | implemented (2026-10-04): `founders_coalescent()` |
-| 052 | `fit_rrblup(y, Z, X)`: exported REML RR-BLUP in `mixed.solve()`'s names and scaling (not a `predict_ebv()` option: plain matrices, variances estimated); reuses the EMMA 1-D search of `.greml_h2()` (now `.reml_search()`) with a fixed-effects `X`; one eigendecomposition of the smaller Gram matrix; R BLAS/LAPACK, no Rust | implemented (2026-11-30); Codex theory review owed |
+| 052 | `fit_rrblup(y, Z, X)`: exported REML RR-BLUP in `mixed.solve()`'s names and scaling (not a `predict_ebv()` option: plain matrices, variances estimated); reuses the EMMA 1-D search of `.greml_h2()` (now `.reml_search()`) with a fixed-effects `X`; one eigendecomposition of `ZZ'` (n <= m) or SVD of `Z` (n > m); R BLAS/LAPACK, no Rust | implemented (2026-11-30); Codex theory review owed |
 
 ## DECISION-051: Residual sampling mode (2026-10-07)
 
@@ -2276,8 +2276,9 @@ boundary comparison) is the one in `.greml_h2()` (EMMA, Kang et al. 2008), now t
 `.reml_search()`; `.greml_h2()` is unchanged in behaviour. The profile is generalized to a
 fixed-effects `X` (`A = X'H^-1 X`, `|H||A| = |X'X| prod(theta+delta)`, the identity that
 makes the objective equal `mixed.solve()`'s up to `log|X'X|`). One symmetric
-eigendecomposition of the *smaller* Gram matrix (`ZZ'` if `n <= m`, `Z'Z` otherwise),
-`u = Z' H^-1 (y - X beta)` back-solved. Search range `delta in [1e-9, 1e9]` (`mixed.solve()`'s
+eigendecomposition of `ZZ'` when `n <= m`, the SVD of `Z` when `n > m` (the Gram eigenvalues
+of `Z'Z` lose orthonormality of the mapped basis, review round 3), `u = Z' H^-1 (y - X beta)`
+back-solved. Search range `delta in [1e-9, 1e9]` (`mixed.solve()`'s
 `bounds`), tolerance `1e-10` on `log(delta)`.
 
 **Why not Rust.** The crate has no linear-algebra dependency (vendored extendr only);
@@ -2312,3 +2313,8 @@ local minimum is now refined and the best kept. (b) Centring by `mean(y)` when `
 normalization and references were PASS; the kappa/factor-count calibration formulas in
 `transcriptome_mimic.R` stay UNVERIFIABLE (package-specific, out of scope here). A third review of
 these two fixes is owed.
+
+**Round 3 (Codex, 2026-11-30): THEORY: FAIL (1), fixed.** For `n > m` the basis `U1 = Z V / sqrt(xi)` from
+`eigen(Z'Z)` lost orthonormality for nearly collinear markers (singular values ~1e-7: `diag(U1'U1)` =
+1, 1.035), moving `lambda` by 3.6% against the `n <= m` path; the `n > m` branch now takes the left singular
+vectors of `Z`. Test: Codex's collinear example, both branches. A fourth review of this fix is owed.

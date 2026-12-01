@@ -36,16 +36,17 @@ the variances.
 The REML profile depends on \eqn{\delta = V_e / V_u} only, through the
 eigenvalues of \eqn{K = ZZ'}, so one symmetric eigendecomposition serves the
 whole 1-D search (Kang et al. 2008, EMMA; the same search as the GREML
-heritability in \code{\link[=simulate_transcriptome]{simulate_transcriptome()}}). It is done on whichever Gram
-matrix is smaller: \eqn{ZZ'} (\verb{n x n}) when \code{n <= m}, \eqn{Z'Z} (\verb{m x m})
-otherwise; the marker effects are back-solved as \eqn{u = Z' H^{-1}(y - X\beta)},
+heritability in \code{\link[=simulate_transcriptome]{simulate_transcriptome()}}). The spectrum comes from
+\eqn{ZZ'} (\verb{n x n}, one symmetric eigendecomposition) when \code{n <= m} and from the
+SVD of \code{Z} otherwise; the marker effects are back-solved as \eqn{u = Z' H^{-1}(y - X\beta)},
 \eqn{H = ZZ' + \delta I}. The search runs over
 \eqn{\delta \in [10^{-9}, 10^{9}]}, the range \code{mixed.solve()} uses.
 
-Markers should be on comparable scales: a marker direction whose
-\verb{Z'Z} (or \verb{ZZ'}) eigenvalue is below about \code{n * 2e-16} of the largest is
-treated as zero, so a column about \code{1e-8} times the scale of the others carries
-no effect (\code{mixed.solve()} loses such columns earlier). A constant added to \code{y}
+Markers should be on comparable scales: for \code{n > m} a singular value of
+\code{Z} below about \code{max(n, m) * 2e-16} of the largest is treated as zero; for
+\code{n <= m} the \verb{ZZ'} eigenvalues carry an absolute error of about \code{1e-16} of the
+largest, so a direction that small is not resolved (\code{mixed.solve()} loses such
+directions earlier). A constant added to \code{y}
 does not change the fit when the constant is in the span of \code{X} (the default
 intercept): the OLS fit on \code{X} is removed from \code{y} internally and added back to
 \code{beta}. The REML profile can be multimodal; every local minimum on an 83-point

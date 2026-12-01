@@ -146,3 +146,17 @@ test_that("a near-constant X column is not mistaken for the intercept (review)",
   r <- rrBLUP::mixed.solve(y, Z = Z, X = X)
   expect_equal(unname(f$u), as.numeric(r$u), tolerance = 1e-3)
 })
+
+test_that("n > m and n <= m branches agree for nearly collinear markers (review: basis accuracy)", {
+  set.seed(4)
+  Q <- qr.Q(qr(cbind(1, matrix(rnorm(90), 30))))
+  e <- 1.8e-7
+  Z <- cbind(Q[, 2], Q[, 2] + e * Q[, 3])
+  y <- Q[, 2] + 0.001 * Q[, 3]
+  a <- fit_rrblup(y, Z)                                  # n > m: smaller Gram is Z'Z
+  b <- fit_rrblup(y, cbind(Z, matrix(0, 30, 28)))        # same ZZ', n <= m branch
+  # (lambda ~ 1e-8: compare on the log scale, an absolute tolerance would pass anything)
+  expect_lt(abs(log(a$lambda / b$lambda)), 1e-3)
+  expect_equal(a$Vu, b$Vu, tolerance = 1e-4)
+  expect_equal(unname(a$u), unname(b$u[1:2]), tolerance = 1e-3)
+})
