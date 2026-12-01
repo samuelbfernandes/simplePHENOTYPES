@@ -9,13 +9,16 @@
 #' `Population` and *known* variances, this takes plain matrices and *estimates*
 #' the variances.
 #'
-#' The REML profile depends on \eqn{\delta = V_e / V_u} only, through the
-#' eigenvalues of \eqn{K = ZZ'}, so one symmetric eigendecomposition serves the
-#' whole 1-D search (Kang et al. 2008, EMMA; the same search as the GREML
-#' heritability in [simulate_transcriptome()]). The spectrum comes from
-#' \eqn{ZZ'} (`n x n`, one symmetric eigendecomposition) when `n <= m` and from the
-#' SVD of `Z` otherwise; the marker effects are back-solved as \eqn{u = Z' H^{-1}(y - X\beta)},
-#' \eqn{H = ZZ' + \delta I}. The search runs over
+#' The fixed effects are projected out of `y` and `Z` (error contrasts, in an
+#' orthonormal basis of `X`), so the REML profile depends on
+#' \eqn{\delta = V_e / V_u} only, through the spectrum of the projected
+#' \eqn{ZZ'}, and one decomposition serves the whole 1-D search (Kang et al. 2008,
+#' EMMA; the same search as the GREML heritability in [simulate_transcriptome()]).
+#' The spectrum comes from one symmetric eigendecomposition of the `n x n` matrix
+#' when `n <= m`, and from the SVD of `Z` when `n > m` or when the optimum
+#' \eqn{\delta} is below `1e-5` of the largest eigenvalue (near-noise-free data,
+#' where an eigensolve is not accurate enough). The marker effects are
+#' \eqn{u = Z' H^{-1}(y - X\beta)}, \eqn{H = ZZ' + \delta I}. The search runs over
 #' \eqn{\delta \in [10^{-9}, 10^{9}]}, the range `mixed.solve()` uses.
 #'
 #' @param y numeric response, length `n`. `NA` records are dropped (with the
@@ -28,11 +31,9 @@
 #'   `u` (marker effects, length `m`; named by `colnames(Z)`) and `LL` (the REML
 #'   log-likelihood on the scale `mixed.solve()` reports). `lambda` = `Ve / Vu`
 #'   is added.
-#' @details Markers should be on comparable scales: for `n > m` a singular value of
-#'   `Z` below about `max(n, m) * 2e-16` of the largest is treated as zero; for
-#'   `n <= m` the `ZZ'` eigenvalues carry an absolute error of about `1e-16` of the
-#'   largest, so a direction that small is not resolved (`mixed.solve()` loses such
-#'   directions earlier). A constant added to `y`
+#' @details Markers should be on comparable scales: a singular value of the
+#'   projected `Z` below about `max(n, m) * 2e-16` of the largest is treated as zero
+#'   (`mixed.solve()` loses such directions earlier). A constant added to `y`
 #'   does not change the fit when the constant is in the span of `X` (the default
 #'   intercept): the OLS fit on `X` is removed from `y` internally and added back to
 #'   `beta`. The REML profile can be multimodal; every local minimum on an 83-point
@@ -81,63 +82,64 @@ fit_rrblup <- function(y, Z, X = NULL) {
   if (qrX$rank < p) stop("fit_rrblup(): `X` is not of full column rank.", call. = FALSE)
   if (df < 1L) stop("fit_rrblup(): need more records than fixed effects.", call. = FALSE)
 
-  # Work in an orthonormal basis of col(X) (X = Q R; beta = R^-1 beta_q), so an
-  # ill-conditioned design cannot cost precision.
-  cn <- colnames(X); Rx <- qr.R(qrX); X <- qr.Q(qrX)
-  # y -> y - X b0 is absorbed by beta -> beta - b0 for any b0 (REML is invariant):
-  # remove the OLS fit so a large mean (or any large X effect) costs no precision
-  b0 <- drop(crossprod(X, y)); y <- y - drop(X %*% b0)
+  # Error-contrast form (as mixed.solve() uses): the fixed effects are projected out
+  # of y and Z in an orthonormal basis of col(X) (X = Q Rx), so neither an
+  # ill-conditioned design, a large mean, nor markers inside col(X) can contaminate
+  # the REML spectrum. With Zp = (I - QQ')Z, yr = (I - QQ')y the restricted
+  # likelihood is that of yr ~ N(0, Vu (Zp Zp' + delta I)) on the (n - p)-dim complement.
+  cn <- colnames(X); Rx <- qr.R(qrX); Q <- qr.Q(qrX)
+  yr <- y - drop(Q %*% crossprod(Q, y))
+  Zp <- Z - Q %*% crossprod(Q, Z)
 
-  # Spectral decomposition of K = ZZ' on its range: U1 (n x r) orthonormal, xi > 0
-  # (n <= m: all n eigenvectors of ZZ'; n > m: the left singular vectors of Z with
-  # d > tol). Directions outside the range have K-eigenvalue 0.
-  if (n <= m) {
-    e <- eigen(tcrossprod(Z), symmetric = TRUE)
-    xi <- pmax(e$values, 0); U1 <- e$vectors
-  } else {
-    # SVD of Z, not eigen(Z'Z): U1 stays orthonormal and small singular values
-    # keep their relative accuracy (squaring the spectrum loses both)
-    sv <- svd(Z, nu = m, nv = 0)
+  # Spectral decomposition of Kp = Zp Zp' on its range in that complement: U1
+  # orthonormal, xi > 0. Fast route (n <= m): the eigenvectors of Kp + big QQ'
+  # without the top p (the col(X) directions, pushed to one isolated eigenvalue).
+  # Accurate route: the left singular vectors of Zp with d > tol (an SVD keeps
+  # small singular values at relative accuracy where an eigensolve of Zp Zp' has
+  # only absolute error ~1e-16 ||Kp||); used for n > m, and as the fallback when
+  # the fast route's optimum delta is within 1e-5 of ||Kp||, where that error shows.
+  decompose <- function(use_svd) {
+    if (!use_svd) {
+      K <- tcrossprod(Zp)
+      big <- 2 * sum(diag(K)); if (!(big > 0)) big <- 1
+      e <- eigen(K + big * tcrossprod(Q), symmetric = TRUE)
+      return(list(xi = pmax(e$values[-seq_len(p)], 0),
+                  U1 = e$vectors[, -seq_len(p), drop = FALSE]))
+    }
+    sv <- svd(Zp, nu = min(n, m), nv = 0)
     keep <- sv$d > sv$d[1L] * max(n, m) * .Machine$double.eps
-    xi <- sv$d[keep]^2; U1 <- sv$u[, keep, drop = FALSE]
+    list(xi = sv$d[keep]^2, U1 = sv$u[, keep, drop = FALSE])
   }
-  Xr <- crossprod(U1, X); eta <- drop(crossprod(U1, y))
-  # the null part (n - r directions, K-eigenvalue 0) enters as exact sums over
-  # its residual; empty when K has full rank n
-  c0 <- n - length(xi)
-  if (c0 > 0L) {
-    X0 <- X - U1 %*% Xr; y0 <- y - drop(U1 %*% eta)
-    XtX0 <- crossprod(X0); Xty0 <- drop(crossprod(X0, y0))
-  } else {
-    X0 <- matrix(0, 1L, p); y0 <- 0; XtX0 <- matrix(0, p, p); Xty0 <- numeric(p)
+  reml <- function(dec) {
+    xi <- dec$xi; U1 <- dec$U1
+    eta <- drop(crossprod(U1, yr))
+    # directions of the complement outside range(Zp) have eigenvalue 0 and enter as
+    # one exact sum over the residual of yr
+    c0 <- max(n - p - length(xi), 0L)
+    ss0 <- if (c0 > 0L) sum((yr - drop(U1 %*% eta))^2) else 0
+    # restricted objective (mixed.solve()'s scale) at one delta
+    parts <- function(d) {
+      rss <- sum(eta^2 / (xi + d)) + ss0 / d       # GLS residual sum of squares
+      if (!is.finite(rss) || rss <= 0) return(NULL)
+      list(rss = rss, obj = df * log(rss) + sum(log(xi + d)) + c0 * log(d))
+    }
+    negll <- function(ld) { s <- parts(exp(ld)); if (is.null(s)) 1e10 else s$obj }
+    bnd <- log(c(1e-9, 1e9))
+    s <- .reml_search(negll, grid = seq(bnd[1], bnd[2], length.out = 83L),
+                      bounds = bnd, tol = 1e-10)
+    d <- exp(s$ld); f <- parts(d)
+    if (is.null(f)) stop("fit_rrblup(): the REML fit is numerically degenerate.", call. = FALSE)
+    list(d = d, f = f, eta = eta, xi = xi, U1 = U1)
   }
-  # Everything at one delta: the GLS system of H = K + delta I, rotated to U.
-  parts <- function(d) {
-    w <- 1 / (xi + d)
-    A <- crossprod(Xr, w * Xr) + XtX0 / d
-    b <- drop(crossprod(Xr, w * eta)) + Xty0 / d
-    R <- tryCatch(chol(A), error = function(e) NULL)
-    if (is.null(R)) return(NULL)
-    beta <- backsolve(R, backsolve(R, b, transpose = TRUE))
-    # GLS residual sum of squares from the residuals themselves: the expanded
-    # form cc - b'A^-1 b cancels catastrophically when y has a large mean
-    rss <- sum(w * (eta - drop(Xr %*% beta))^2) + sum((y0 - drop(X0 %*% beta))^2) / d
-    if (!is.finite(rss) || rss <= 0) return(NULL)
-    list(w = w, R = R, b = b, beta = beta, rss = rss,
-         obj = df * log(rss) + sum(log(xi + d)) + c0 * log(d) + 2 * sum(log(diag(R))))
-  }
-  negll <- function(ld) { s <- parts(exp(ld)); if (is.null(s)) 1e10 else s$obj }
-  bnd <- log(c(1e-9, 1e9))
-  s <- .reml_search(negll, grid = seq(bnd[1], bnd[2], length.out = 83L),
-                    bounds = bnd, tol = 1e-10)
-  d <- exp(s$ld); f <- parts(d)
-  if (is.null(f)) stop("fit_rrblup(): the REML fit is numerically degenerate.", call. = FALSE)
-  beta <- drop(f$beta)
-  u <- drop(crossprod(Z, U1 %*% (f$w * (eta - drop(Xr %*% beta)))))
+  fast <- n <= m
+  r <- reml(decompose(!fast))
+  if (fast && length(r$xi) && r$d < 1e-5 * r$xi[1L]) r <- reml(decompose(TRUE))
+  d <- r$d; f <- r$f; eta <- r$eta; xi <- r$xi; U1 <- r$U1
+  # u = Zp' (Zp Zp' + delta I)^-1 yr; the GLS fixed effects solve Q'(y - Z u) = Rx beta
+  u <- drop(crossprod(Zp, U1 %*% (eta / (xi + d))))
+  beta <- drop(backsolve(Rx, crossprod(Q, y - drop(Z %*% u))))
   Vu <- f$rss / df
-  # log|A| in the orthonormal basis already omits log|X'X|, as `mixed.solve()` does
   obj <- f$obj
-  beta <- drop(backsolve(Rx, beta + b0))            # original y and design
   names(u) <- colnames(Z); names(beta) <- cn
   list(Vu = Vu, Ve = d * Vu, beta = beta, u = u,
        LL = -0.5 * (obj + df + df * log(2 * pi / df)), lambda = d)

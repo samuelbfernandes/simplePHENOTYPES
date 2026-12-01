@@ -33,20 +33,21 @@ the one genomic selection uses. Unlike \code{\link[=predict_ebv]{predict_ebv()}}
 the variances.
 }
 \details{
-The REML profile depends on \eqn{\delta = V_e / V_u} only, through the
-eigenvalues of \eqn{K = ZZ'}, so one symmetric eigendecomposition serves the
-whole 1-D search (Kang et al. 2008, EMMA; the same search as the GREML
-heritability in \code{\link[=simulate_transcriptome]{simulate_transcriptome()}}). The spectrum comes from
-\eqn{ZZ'} (\verb{n x n}, one symmetric eigendecomposition) when \code{n <= m} and from the
-SVD of \code{Z} otherwise; the marker effects are back-solved as \eqn{u = Z' H^{-1}(y - X\beta)},
-\eqn{H = ZZ' + \delta I}. The search runs over
+The fixed effects are projected out of \code{y} and \code{Z} (error contrasts, in an
+orthonormal basis of \code{X}), so the REML profile depends on
+\eqn{\delta = V_e / V_u} only, through the spectrum of the projected
+\eqn{ZZ'}, and one decomposition serves the whole 1-D search (Kang et al. 2008,
+EMMA; the same search as the GREML heritability in \code{\link[=simulate_transcriptome]{simulate_transcriptome()}}).
+The spectrum comes from one symmetric eigendecomposition of the \verb{n x n} matrix
+when \code{n <= m}, and from the SVD of \code{Z} when \code{n > m} or when the optimum
+\eqn{\delta} is below \code{1e-5} of the largest eigenvalue (near-noise-free data,
+where an eigensolve is not accurate enough). The marker effects are
+\eqn{u = Z' H^{-1}(y - X\beta)}, \eqn{H = ZZ' + \delta I}. The search runs over
 \eqn{\delta \in [10^{-9}, 10^{9}]}, the range \code{mixed.solve()} uses.
 
-Markers should be on comparable scales: for \code{n > m} a singular value of
-\code{Z} below about \code{max(n, m) * 2e-16} of the largest is treated as zero; for
-\code{n <= m} the \verb{ZZ'} eigenvalues carry an absolute error of about \code{1e-16} of the
-largest, so a direction that small is not resolved (\code{mixed.solve()} loses such
-directions earlier). A constant added to \code{y}
+Markers should be on comparable scales: a singular value of the
+projected \code{Z} below about \code{max(n, m) * 2e-16} of the largest is treated as zero
+(\code{mixed.solve()} loses such directions earlier). A constant added to \code{y}
 does not change the fit when the constant is in the span of \code{X} (the default
 intercept): the OLS fit on \code{X} is removed from \code{y} internally and added back to
 \code{beta}. The REML profile can be multimodal; every local minimum on an 83-point

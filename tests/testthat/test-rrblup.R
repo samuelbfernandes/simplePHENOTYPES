@@ -199,3 +199,18 @@ test_that("the fit depends on col(X) only, not its basis (review: conditioning)"
   }
   expect_equal(drop(cbind(1, 1 + 1e-4 * x) %*% b$beta), drop(cbind(1, x) %*% a$beta), tolerance = 1e-6)
 })
+
+test_that("markers inside col(X) do not contaminate the fit (review: confounded markers)", {
+  n <- 200
+  x <- rep(c(-1, 1), 100); z <- rep(c(-1, -1, 1, 1), 50)
+  X <- cbind(1, x)
+  Q <- qr.Q(qr(cbind(X, z)))
+  r <- seq_len(n); r <- drop(r - Q %*% crossprod(Q, r)); r <- r / sqrt(sum(r^2) / (n - 3))
+  y <- z + 1e-4 * r
+  a <- fit_rrblup(y, matrix(z, n, 1), X)
+  b <- fit_rrblup(y, cbind(matrix(x, n, 399), z), X)    # 399 extra columns inside col(X)
+  expect_equal(b$Vu, a$Vu, tolerance = 1e-5)
+  expect_lt(abs(log(b$lambda / a$lambda)), 1e-4)
+  expect_equal(b$LL, a$LL, tolerance = 1e-6)
+  expect_equal(unname(b$u[400]), unname(a$u[1]), tolerance = 1e-5)
+})

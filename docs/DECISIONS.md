@@ -2331,3 +2331,11 @@ UNVERIFIABLE (package-specific). A fifth review is owed for these two fixes.
 given basis lose precision. `fit_rrblup()` now works in the orthonormal basis `X = Q R` (`beta = R^-1 beta_q`);
 `log|A|` in that basis omits `log|X'X|` exactly as `mixed.solve()` does, so `LL` is unchanged. Test: the three
 bases agree. A sixth review of this fix is owed.
+
+**Round 6 (Codex, 2026-11-30): THEORY: FAIL (1), fixed.** Markers inside `col(X)` (399 copies of a design column)
+moved `Vu` by 2% because the eigenspectrum of the unprojected `ZZ'` fed the profile. `fit_rrblup()` now
+uses the error-contrast form `mixed.solve()` uses: `y` and `Z` are projected off the orthonormal basis `Q` of
+`X`, the p `col(X)` directions are removed from the spectrum (pushed to an isolated top eigenvalue and dropped),
+`u = Zp'(Zp Zp' + delta I)^-1 yr` and `Q'(y - Z u) = Rx beta`. No `X'H^-1 X` solve remains. In the
+near-noise-free regime (optimum `delta` < 1e-5 of the largest eigenvalue, where an eigensolve has only absolute
+error) the spectrum is recomputed by SVD. 1,120 x 4,000 still ~1.8 s. A seventh review of this fix is owed.
