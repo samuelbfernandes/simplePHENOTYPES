@@ -1,5 +1,17 @@
 # simplePHENOTYPES (development version)
 
+## Fixes from the OCS theory review (November 2026)
+
+* `optimum_contribution(target_coancestry =, max_coancestry =)`: the penalty search now runs relative to
+  the problem's scale (merit spread over the mean coancestry diagonal) with a relative stopping rule, so a
+  target is met when the needed penalty is far below 1 (e.g. a large `G` with a small merit), where it
+  used to stop at an absolute resolution and return a higher coancestry and lower merit without a warning.
+* `optimum_contribution()`: the positive semi-definite check on `G` is relative to `G`'s own scale, so a
+  small indefinite `G` (e.g. `1e-9 * matrix(c(1, 2, 2, 1), 2)`) is rejected instead of giving a false
+  convergence.
+* `sample_parents()`: the documentation no longer says copies of a parent are never adjacent; the slot
+  order is random and copies can fall next to each other.
+
 ## Residual sampling
 
 * `simulate_phenotype()` and `complex_phenotypes()` accept

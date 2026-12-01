@@ -55,7 +55,8 @@ individuals with the largest fractional parts of \eqn{n c_i} (largest-remainder
 rule; ties are broken by the larger contribution and then at random with
 \code{seed}), so every count is within one slot of \eqn{n c_i}. The counts are
 deterministic except for such exact ties. The order of the slots is shuffled
-(with \code{seed}), so repeated copies of a parent are not adjacent.
+(with \code{seed}), so the positions of the copies of a parent are random (copies
+may still be adjacent by chance).
 
 \code{method = "multinomial"} is the former behaviour: \code{n} independent draws with
 replacement, weighted by the contributions. Its expected number of slots is

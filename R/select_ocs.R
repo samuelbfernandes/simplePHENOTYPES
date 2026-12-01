@@ -369,7 +369,8 @@ print.ocs <- function(x, ...) {
 #' rule; ties are broken by the larger contribution and then at random with
 #' `seed`), so every count is within one slot of \eqn{n c_i}. The counts are
 #' deterministic except for such exact ties. The order of the slots is shuffled
-#' (with `seed`), so repeated copies of a parent are not adjacent.
+#' (with `seed`), so the positions of the copies of a parent are random (copies
+#' may still be adjacent by chance).
 #'
 #' `method = "multinomial"` is the former behaviour: `n` independent draws with
 #' replacement, weighted by the contributions. Its expected number of slots is
@@ -435,8 +436,8 @@ sample_parents <- function(ocs, pop, n, seed = NULL,
     counts <- .allocate_slots(ocs$contributions, n,
                               tiebreak = sample.int(length(idx)))
     drawn <- rep(idx, counts)
-    # Only the ORDER of the slots is random (exchangeable), so copies of one
-    # parent are not adjacent for downstream pairing; the counts are fixed.
+    # Only the ORDER of the slots is random (exchangeable; copies of one parent
+    # may still fall next to each other); the counts are fixed.
     drawn <- drawn[sample.int(length(drawn))]
   }
   source_id <- pop$ids[drawn]                    # before copies are renamed
@@ -517,10 +518,14 @@ sample_parents <- function(ocs, pop, n, seed = NULL,
   if (!isSymmetric(unname(G), tol = 1e-8 * max(1, max(abs(G))))) {
     stop("`G` must be symmetric.", call. = FALSE)
   }
-  ev <- min(eigen(G, symmetric = TRUE, only.values = TRUE)$values)
-  tol_psd <- -sqrt(.Machine$double.eps) * max(1, max(abs(diag(G))))
+  # Judged on G divided by its largest entry, so the tolerance is relative to
+  # G's own scale: an absolute floor of 1 let a tiny indefinite G through.
+  gmax <- max(abs(G))
+  Gs <- if (gmax > 0) G / gmax else G
+  ev <- min(eigen(Gs, symmetric = TRUE, only.values = TRUE)$values)
+  tol_psd <- -sqrt(.Machine$double.eps) * max(abs(diag(Gs)))
   if (ev < tol_psd) {
-    stop("`G` is not positive semi-definite (smallest eigenvalue ", signif(ev, 3),
+    stop("`G` is not positive semi-definite (smallest eigenvalue ", signif(ev * gmax, 3),
          "); the optimizer assumes non-negative coancestry curvature and would ",
          "otherwise return a spurious optimum. Build G with g_matrix(), or add a ",
          "ridge toward the identity (g_matrix(ridge = ) / optimum_contribution ",
@@ -693,26 +698,35 @@ sample_parents <- function(ocs, pop, n, seed = NULL,
             "ceiling that is only enforced when it binds.", call. = FALSE)
     return(done(0))
   }
+  # The search runs on u = lambda / lref, with lref the natural penalty scale
+  # (merit spread over the mean coancestry diagonal), so its steps and stopping
+  # rule are relative to the problem's scale: an absolute resolution in lambda
+  # missed targets whose penalty is far below 1 (large G, small merit).
+  spread_n <- diff(range(gn))
+  dg <- mean(diag(Gn))
+  lref <- (if (is.finite(spread_n) && spread_n > 0) spread_n else 1) /
+    (if (is.finite(dg) && dg > 0) dg else 1)
+  coan_u <- function(u) coan_at(u * lref)
   # grow an upper penalty until coancestry drops to/below target
   hi <- 1
   for (i in seq_len(60)) {
-    if (coan_at(hi) <= target) break
+    if (coan_u(hi) <= target) break
     hi <- hi * 2
   }
-  cmin <- coan_at(hi)
+  cmin <- coan_u(hi)
   if (cmin > target) {
     warning("optimum_contribution(): requested coancestry ", signif(target * sg, 3),
             " is below the minimum attainable, or needs a larger penalty than the ",
             "search range (lambda up to 2^60 on a unit merit scale): coancestry ",
             signif(cmin * sg, 3), " was reached at the largest penalty tried. Using the ",
             "minimum-coancestry contributions.", call. = FALSE)
-    return(done(hi))
+    return(done(hi * lref))
   }
   lo <- 0
   for (i in seq_len(100)) {                 # bisection on a monotone function
     mid <- 0.5 * (lo + hi)
-    if (coan_at(mid) > target) lo <- mid else hi <- mid
-    if (hi - lo < 1e-8 * (1 + hi)) break
+    if (coan_u(mid) > target) lo <- mid else hi <- mid
+    if (hi - lo < 1e-8 * hi) break
   }
-  done(hi)
+  done(hi * lref)
 }
