@@ -1,5 +1,12 @@
 # simplePHENOTYPES (development version)
 
+## Transcriptome mimic
+
+* `simulate_transcriptome(mimic = )`: the co-expression strength `kappa` now subtracts the per-gene genetic trans term
+  `mean(sqrt(h2 (1 - omega)))^2`, as documented, instead of the term at the mean cis fraction. A scalar `cis_fraction`
+  gives the same `kappa` as before; a per-gene `cis_fraction` vector changes it (`h2 = 0.5`, `omega = rep(0:1, 20)`
+  subtracts 0.125, not 0.25). `"beta"` still plugs in its expected value 0.25.
+
 ## Compiled-BLAS REML RR-BLUP
 
 * New `fit_rrblup(y, Z, X = NULL)`: REML ridge-regression BLUP of marker effects, a one-for-one replacement
