@@ -46,7 +46,7 @@ where an eigensolve is not accurate enough). The marker effects are
 \eqn{\delta \in [10^{-9}, 10^{9}]}, the range \code{mixed.solve()} uses.
 
 Markers should be on comparable scales: a singular value of the
-projected \code{Z} below about \code{max(n, m) * 2e-16} of the largest is treated as zero
+projected \code{Z} below about \code{max(n, m) * 2e-16} times the Frobenius norm of \code{Z} is treated as zero
 (\code{mixed.solve()} loses such directions earlier). A constant added to \code{y}
 does not change the fit when the constant is in the span of \code{X} (the default
 intercept): the OLS fit on \code{X} is removed from \code{y} internally and added back to

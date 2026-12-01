@@ -32,7 +32,7 @@
 #'   log-likelihood on the scale `mixed.solve()` reports). `lambda` = `Ve / Vu`
 #'   is added.
 #' @details Markers should be on comparable scales: a singular value of the
-#'   projected `Z` below about `max(n, m) * 2e-16` of the largest is treated as zero
+#'   projected `Z` below about `max(n, m) * 2e-16` times the Frobenius norm of `Z` is treated as zero
 #'   (`mixed.solve()` loses such directions earlier). A constant added to `y`
 #'   does not change the fit when the constant is in the span of `X` (the default
 #'   intercept): the OLS fit on `X` is removed from `y` internally and added back to
@@ -88,8 +88,11 @@ fit_rrblup <- function(y, Z, X = NULL) {
   # the REML spectrum. With Zp = (I - QQ')Z, yr = (I - QQ')y the restricted
   # likelihood is that of yr ~ N(0, Vu (Zp Zp' + delta I)) on the (n - p)-dim complement.
   cn <- colnames(X); Rx <- qr.R(qrX); Q <- qr.Q(qrX)
-  yr <- y - drop(Q %*% crossprod(Q, y))
-  Zp <- Z - Q %*% crossprod(Q, Z)
+  # two projection passes ("twice is enough"): the second removes the col(X) part
+  # the first leaves in rounding, which matters when Z lies (nearly) inside col(X)
+  yr <- y - drop(Q %*% crossprod(Q, y)); yr <- yr - drop(Q %*% crossprod(Q, yr))
+  Zp <- Z - Q %*% crossprod(Q, Z); Zp <- Zp - Q %*% crossprod(Q, Zp)
+  zscale <- sqrt(sum(Z^2))                # scale of the unprojected markers
 
   # Spectral decomposition of Kp = Zp Zp' on its range in that complement: U1
   # orthonormal, xi > 0. Fast route (n <= m): the eigenvectors of Kp + big QQ'
@@ -97,18 +100,20 @@ fit_rrblup <- function(y, Z, X = NULL) {
   # Accurate route: the left singular vectors of Zp with d > tol (an SVD keeps
   # small singular values at relative accuracy where an eigensolve of Zp Zp' has
   # only absolute error ~1e-16 ||Kp||); used for n > m, and as the fallback when
-  # the fast route's optimum delta is within 1e-5 of ||Kp||, where that error shows.
+  # the fast route's optimum delta is within 1e-5 of its eigenvalue scale, where that error shows.
   decompose <- function(use_svd) {
     if (!use_svd) {
       K <- tcrossprod(Zp)
-      big <- 2 * sum(diag(K)); if (!(big > 0)) big <- 1
+      # an eigenvalue above every one of Kp (trace(Kp) <= |Z|_F^2), scale-natural even
+      # when Zp is rounding noise (Z inside col(X))
+      big <- 2 * zscale^2; if (!(big > 0)) big <- 1
       e <- eigen(K + big * tcrossprod(Q), symmetric = TRUE)
       return(list(xi = pmax(e$values[-seq_len(p)], 0),
-                  U1 = e$vectors[, -seq_len(p), drop = FALSE]))
+                  U1 = e$vectors[, -seq_len(p), drop = FALSE], big = big))
     }
     sv <- svd(Zp, nu = min(n, m), nv = 0)
-    keep <- sv$d > sv$d[1L] * max(n, m) * .Machine$double.eps
-    list(xi = sv$d[keep]^2, U1 = sv$u[, keep, drop = FALSE])
+    keep <- sv$d > zscale * max(n, m) * .Machine$double.eps
+    list(xi = sv$d[keep]^2, U1 = sv$u[, keep, drop = FALSE], big = Inf)
   }
   reml <- function(dec) {
     xi <- dec$xi; U1 <- dec$U1
@@ -129,11 +134,11 @@ fit_rrblup <- function(y, Z, X = NULL) {
                       bounds = bnd, tol = 1e-10)
     d <- exp(s$ld); f <- parts(d)
     if (is.null(f)) stop("fit_rrblup(): the REML fit is numerically degenerate.", call. = FALSE)
-    list(d = d, f = f, eta = eta, xi = xi, U1 = U1)
+    list(d = d, f = f, eta = eta, xi = xi, U1 = U1, big = dec$big)
   }
   fast <- n <= m
   r <- reml(decompose(!fast))
-  if (fast && length(r$xi) && r$d < 1e-5 * r$xi[1L]) r <- reml(decompose(TRUE))
+  if (fast && r$d < 1e-5 * r$big) r <- reml(decompose(TRUE))
   d <- r$d; f <- r$f; eta <- r$eta; xi <- r$xi; U1 <- r$U1
   # u = Zp' (Zp Zp' + delta I)^-1 yr; the GLS fixed effects solve Q'(y - Z u) = Rx beta
   u <- drop(crossprod(Zp, U1 %*% (eta / (xi + d))))

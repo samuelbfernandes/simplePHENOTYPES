@@ -2339,3 +2339,10 @@ uses the error-contrast form `mixed.solve()` uses: `y` and `Z` are projected off
 `u = Zp'(Zp Zp' + delta I)^-1 yr` and `Q'(y - Z u) = Rx beta`. No `X'H^-1 X` solve remains. In the
 near-noise-free regime (optimum `delta` < 1e-5 of the largest eigenvalue, where an eigensolve has only absolute
 error) the spectrum is recomputed by SVD. 1,120 x 4,000 still ~1.8 s. A seventh review of this fix is owed.
+
+**Round 7 (Codex, 2026-11-30): THEORY: FAIL (1), fixed.** With `Z` wholly inside `col(X)` (`fit_rrblup(1:3,
+matrix(1, 3, 3))`) `Zp` is rounding noise, the isolated eigenvalue `2 trace(Kp)` was itself noise, and the dropped
+eigenvectors were not the `col(X)` directions (`Ve` 0.951 vs the exact 1). The isolating eigenvalue is now
+`2 |Z|_F^2` (scale-natural), `y` and `Z` are projected twice, the SVD keep-threshold is relative to `|Z|_F`, and the
+SVD fallback triggers on `delta < 1e-5 * that eigenvalue`. Tests: all-confounded `n <= m` and `n > m` against
+`mixed.solve()`. An eighth review is owed.

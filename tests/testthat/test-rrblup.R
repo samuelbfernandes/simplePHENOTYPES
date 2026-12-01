@@ -214,3 +214,15 @@ test_that("markers inside col(X) do not contaminate the fit (review: confounded 
   expect_equal(b$LL, a$LL, tolerance = 1e-6)
   expect_equal(unname(b$u[400]), unname(a$u[1]), tolerance = 1e-5)
 })
+
+test_that("markers wholly inside col(X) leave Ve = residual variance (review: all-confounded Z)", {
+  f <- fit_rrblup(1:3, matrix(1, 3, 3))
+  expect_equal(f$Ve, var(1:3), tolerance = 1e-8)
+  expect_equal(f$LL, -2.837877066409345, tolerance = 1e-8)
+  set.seed(2); y <- rnorm(8)
+  g <- fit_rrblup(y, matrix(1, 8, 3))                  # n > m
+  expect_equal(g$Ve, var(y), tolerance = 1e-8)
+  skip_if_not_installed("rrBLUP")
+  expect_equal(f$Ve, rrBLUP::mixed.solve(1:3, Z = matrix(1, 3, 3))$Ve, tolerance = 1e-8)
+  expect_equal(g$Ve, rrBLUP::mixed.solve(y, Z = matrix(1, 8, 3))$Ve, tolerance = 1e-6)
+})
