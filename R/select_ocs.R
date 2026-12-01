@@ -278,6 +278,7 @@ optimum_contribution <- function(x, merit = "bv", trait = 1L,
 
   sc <- 1                                       # merit rescaling (tuned path only)
   lam_n <- NULL                                 # penalty on the solved (g / sc) scale
+  c_mix <- NULL                                 # tied-optimum blend from .tune_lambda
   gsc <- 1                                      # G is solved as G / gsc
   lam <- if (!is.null(lambda)) {
     if (lambda < 0) stop("`lambda` must be >= 0.", call. = FALSE)
@@ -289,8 +290,13 @@ optimum_contribution <- function(x, merit = "bv", trait = 1L,
     sc <- tuned$scale
     gsc <- tuned$gscale
     lam_n <- tuned$lambda_n
+    c_mix <- tuned$c_mix
     tuned$lambda
   }
+  # shortcut: an explicit penalty above 1e100 is solved on the objective divided
+  # by lambda (same optimum), since lambda * c'Gc would overflow; ordinary
+  # penalties take sc = 1 and are untouched.
+  if (is.null(lam_n) && lam > 1e100) sc <- lam
   if (is.null(lam_n)) lam_n <- lam / sc
 
   # lambda scales linearly with the merit scale (c is unchanged under
@@ -300,7 +306,11 @@ optimum_contribution <- function(x, merit = "bv", trait = 1L,
   # back would overflow for merits near .Machine$double.xmax)
   # (likewise a tuned penalty is used on the G / gsc scale it was tuned on: mapping
   # it back to G would overflow for a subnormal-scale G)
-  c_opt <- .frank_wolfe(g / sc, if (gsc == 1) G else G / gsc, lam_n, max_iter, tol)
+  c_opt <- if (!is.null(c_mix)) {
+    structure(c_mix, converged = TRUE, gap = 0)
+  } else {
+    .frank_wolfe(g / sc, if (gsc == 1) G else G / gsc, lam_n, max_iter, tol)
+  }
   # The away-step optimizer converges to `tol` on well-posed problems, so a
   # failure to converge within max_iter is a genuine signal that the returned
   # contributions are sub-optimal (rather than the spurious near-optimum that a
@@ -384,7 +394,9 @@ print.ocs <- function(x, ...) {
 #' @param n number of parent slots to fill.
 #' @param seed optional RNG seed: one non-negative whole number. It orders the
 #'   slots (`"allocate"`) or drives the draws (`"multinomial"`); the caller's RNG
-#'   state is restored on exit.
+#'   state is restored on exit. The one exception is the Box-Muller normal
+#'   generator (`RNGkind(normal.kind = "Box-Muller")`), whose cached second normal
+#'   `set.seed()` discards and `.Random.seed` cannot restore (an R limitation).
 #' @param method `"allocate"` (default, largest-remainder allocation) or
 #'   `"multinomial"` (independent weighted draws with replacement).
 #' @return a `Population` of `n` parents. An individual can occupy several slots;
@@ -515,12 +527,12 @@ sample_parents <- function(ocs, pop, n, seed = NULL,
     stop("`G` has non-finite entries (NA/NaN/Inf); it must be a finite ",
          "relationship matrix.", call. = FALSE)
   }
-  if (!isSymmetric(unname(G), tol = 1e-8 * max(1, max(abs(G))))) {
+  # Both checks are relative to G's own largest entry: an absolute floor of 1
+  # let a tiny asymmetric or indefinite G through.
+  gmax <- max(abs(G))
+  if (max(abs(G - t(G))) > 1e-8 * gmax) {
     stop("`G` must be symmetric.", call. = FALSE)
   }
-  # Judged on G divided by its largest entry, so the tolerance is relative to
-  # G's own scale: an absolute floor of 1 let a tiny indefinite G through.
-  gmax <- max(abs(G))
   Gs <- if (gmax > 0) G / gmax else G
   ev <- min(eigen(Gs, symmetric = TRUE, only.values = TRUE)$values)
   tol_psd <- -sqrt(.Machine$double.eps) * max(abs(diag(Gs)))
@@ -628,6 +640,13 @@ sample_parents <- function(ocs, pop, n, seed = NULL,
     c_vec <- c_vec + step * d
     Gc <- Gc + step * Gd
   }
+  if (!converged) {
+    # The loop checks the gap before each step, so after max_iter steps the last
+    # gap describes the previous iterate; recompute it at the returned point.
+    grad <- g - lambda * Gc
+    last_gap <- max(grad) - sum(grad * c_vec)
+    converged <- last_gap <= tol
+  }
   c_vec[c_vec < 0] <- 0
   out <- c_vec / sum(c_vec)
   # Report convergence so the caller can warn once (warning here would spam
@@ -647,7 +666,9 @@ sample_parents <- function(ocs, pop, n, seed = NULL,
 #' fixed absolute cap. Likewise, when the relationship scale (mean diagonal of
 #' `G`) is extreme the search runs on `G` and the target divided by that scale,
 #' and the penalty is mapped back (a penalty on `G / s` is `lambda / s` on `G`).
-#' @return list(lambda, scale, gscale, lambda_n): `lambda_n` is the penalty on
+#' @return list(lambda, scale, gscale, lambda_n, c_mix): `c_mix` is NULL unless
+#'   the target falls in a jump of coancestry versus penalty (tied optima), when
+#'   it is the blend of the two tied optima that meets the target; `lambda_n` is the penalty on
 #'   the scale the search ran on (merit `g / scale`, relationships
 #'   `G / gscale`); `lambda = lambda_n * scale / gscale` in original units (it
 #'   may overflow when the two scales differ by more than double range; the
@@ -670,8 +691,10 @@ sample_parents <- function(ocs, pop, n, seed = NULL,
     cc <- .frank_wolfe(gn, Gn, lam, max_iter, tol)
     as.numeric(0.5 * crossprod(cc, Gn %*% cc))
   }
-  done <- function(lam_n) {
-    list(lambda = lam_n * (sc / sg), scale = sc, gscale = sg, lambda_n = lam_n)
+  done <- function(lam_n, c_mix = NULL) {
+    # lam_n = 0 is exact zero even when sc / sg overflows (0 * Inf = NaN)
+    list(lambda = if (lam_n == 0) 0 else lam_n * (sc / sg), scale = sc,
+         gscale = sg, lambda_n = lam_n, c_mix = c_mix)
   }
   c0 <- coan_at(0)                          # unconstrained (merit only)
   if (enforce_below && c0 <= target) return(done(0))   # constraint slack
@@ -728,5 +751,24 @@ sample_parents <- function(ocs, pop, n, seed = NULL,
     if (coan_u(mid) > target) lo <- mid else hi <- mid
     if (hi - lo < 1e-8 * hi) break
   }
-  done(hi * lref)
+  # Tied merits make coancestry jump at a critical penalty, so no penalty meets
+  # the target. Both sides are optimal at that penalty (the optimal set of a
+  # concave problem is convex), so blend them: coancestry is a convex quadratic
+  # in the blend weight, solved for the target.
+  c_mix <- NULL
+  if (!enforce_below && abs(coan_u(hi) - target) > 1e-6 * abs(target)) {
+    c_hi <- .frank_wolfe(gn, Gn, hi * lref, max_iter, tol)
+    c_lo <- .frank_wolfe(gn, Gn, lo * lref, max_iter, tol)
+    dv <- c_lo - c_hi
+    qa <- 0.5 * sum(dv * (Gn %*% dv))
+    qb <- sum(dv * (Gn %*% c_hi))
+    qc <- 0.5 * sum(c_hi * (Gn %*% c_hi)) - target
+    if (qa > 0) {
+      tt <- (-qb + sqrt(max(qb^2 - 4 * qa * qc, 0))) / (2 * qa)
+      if (is.finite(tt) && tt > 0 && tt < 1) {
+        c_mix <- as.numeric(c_hi + tt * dv)
+      }
+    }
+  }
+  done(hi * lref, c_mix)
 }
