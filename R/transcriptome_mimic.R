@@ -101,7 +101,7 @@
 #' `"upper"` (a boundary, where `ld` is the bound).
 #' @keywords internal
 #' @noRd
-.reml_search <- function(negll, grid = seq(-12, 12, length.out = 25),
+.reml_search <- function(negll, grid = seq(-20, 20, length.out = 41),
                          bounds = c(-20, 20), tol = .Machine$double.eps^0.25) {
   gv <- vapply(grid, negll, numeric(1))
   # the profile need not be unimodal: refine every grid local minimum (a grid end

@@ -160,3 +160,26 @@ test_that("n > m and n <= m branches agree for nearly collinear markers (review:
   expect_equal(a$Vu, b$Vu, tolerance = 1e-4)
   expect_equal(unname(a$u), unname(b$u[1:2]), tolerance = 1e-3)
 })
+
+test_that("a high-heritability optimum near the lower bound is found (review: GREML grid)", {
+  set.seed(728)
+  for (i in 1:1469) {
+    k <- sample(4:16, 1)
+    x <- exp(runif(k, -25, 4)); x <- x / mean(x)
+    a <- exp(runif(k, -30, 4))
+  }
+  Q <- qr.Q(qr(matrix(1, k + 1, 1)), complete = TRUE)
+  K <- Q %*% diag(c(1, x)) %*% t(Q); K <- K / mean(diag(K))
+  y <- drop(scale(Q[, -1] %*% sqrt(a)))
+  expect_gt(.greml_h2(matrix(y, 1), K), 0.99)
+})
+
+test_that("rank is judged on X, not X'X (review)", {
+  set.seed(1)
+  Z <- matrix(rnorm(20 * 30), 20); y <- rnorm(20)
+  x <- seq(-1, 1, length.out = 20)
+  f1 <- fit_rrblup(y, Z, cbind(1, x))
+  f2 <- fit_rrblup(y, Z, cbind(1, 1 + 1e-4 * x))    # same column space
+  expect_equal(f2$Vu, f1$Vu, tolerance = 1e-3)
+  expect_equal(f2$u, f1$u, tolerance = 1e-3)
+})

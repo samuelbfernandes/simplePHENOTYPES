@@ -2318,3 +2318,10 @@ these two fixes is owed.
 `eigen(Z'Z)` lost orthonormality for nearly collinear markers (singular values ~1e-7: `diag(U1'U1)` =
 1, 1.035), moving `lambda` by 3.6% against the `n <= m` path; the `n > m` branch now takes the left singular
 vectors of `Z`. Test: Codex's collinear example, both branches. A fourth review of this fix is owed.
+
+**Round 4 (Codex, 2026-11-30): THEORY: FAIL (2), both fixed.** (a) The default search grid (+-12) did not
+cover its bounds (+-20), so `.greml_h2()` could report `h2 = 0` where a high-h2 basin near the lower bound
+was better (a 1469-draw seeded spectrum is the regression test): the grid now spans the bounds (a superset
+of the old points). (b) The full-rank check used `qr(X'X)` (squared condition number) and rejected a valid
+design such as `cbind(1, 1 + 1e-4 x)`; it now uses `qr(X)`. The kappa/factor-count formulas stay
+UNVERIFIABLE (package-specific). A fifth review is owed for these two fixes.

@@ -78,7 +78,7 @@ fit_rrblup <- function(y, Z, X = NULL) {
   }
   n <- length(y); m <- ncol(Z); p <- ncol(X); df <- n - p
   XtX <- crossprod(X)
-  if (qr(XtX)$rank < p) stop("fit_rrblup(): `X` is not of full column rank.", call. = FALSE)
+  if (qr(X)$rank < p) stop("fit_rrblup(): `X` is not of full column rank.", call. = FALSE)
   if (df < 1L) stop("fit_rrblup(): need more records than fixed effects.", call. = FALSE)
 
   # y -> y - X b0 is absorbed by beta -> beta - b0 for any b0 (REML is invariant):
