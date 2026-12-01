@@ -180,6 +180,22 @@ test_that("rank is judged on X, not X'X (review)", {
   x <- seq(-1, 1, length.out = 20)
   f1 <- fit_rrblup(y, Z, cbind(1, x))
   f2 <- fit_rrblup(y, Z, cbind(1, 1 + 1e-4 * x))    # same column space
-  expect_equal(f2$Vu, f1$Vu, tolerance = 1e-3)
-  expect_equal(f2$u, f1$u, tolerance = 1e-3)
+  expect_equal(f2$Vu, f1$Vu, tolerance = 1e-6)
+  expect_equal(f2$u, f1$u, tolerance = 1e-5)
+})
+
+test_that("the fit depends on col(X) only, not its basis (review: conditioning)", {
+  set.seed(1)
+  Z <- matrix(rnorm(20 * 30), 20); y <- rnorm(20)
+  x <- seq(-1, 1, length.out = 20)
+  a <- fit_rrblup(y, Z, cbind(1, x))
+  b <- fit_rrblup(y, Z, cbind(1, 1 + 1e-4 * x))
+  q <- fit_rrblup(y, Z, qr.Q(qr(cbind(1, x))))
+  for (f in list(b, q)) {
+    expect_equal(f$Vu, a$Vu, tolerance = 1e-6)
+    expect_lt(abs(log(f$lambda / a$lambda)), 1e-5)
+    expect_equal(f$u, a$u, tolerance = 1e-5)
+    expect_equal(f$LL, a$LL, tolerance = 1e-8)
+  }
+  expect_equal(drop(cbind(1, 1 + 1e-4 * x) %*% b$beta), drop(cbind(1, x) %*% a$beta), tolerance = 1e-6)
 })

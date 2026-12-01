@@ -77,13 +77,16 @@ fit_rrblup <- function(y, Z, X = NULL) {
          call. = FALSE)
   }
   n <- length(y); m <- ncol(Z); p <- ncol(X); df <- n - p
-  XtX <- crossprod(X)
-  if (qr(X)$rank < p) stop("fit_rrblup(): `X` is not of full column rank.", call. = FALSE)
+  qrX <- qr(X)
+  if (qrX$rank < p) stop("fit_rrblup(): `X` is not of full column rank.", call. = FALSE)
   if (df < 1L) stop("fit_rrblup(): need more records than fixed effects.", call. = FALSE)
 
+  # Work in an orthonormal basis of col(X) (X = Q R; beta = R^-1 beta_q), so an
+  # ill-conditioned design cannot cost precision.
+  cn <- colnames(X); Rx <- qr.R(qrX); X <- qr.Q(qrX)
   # y -> y - X b0 is absorbed by beta -> beta - b0 for any b0 (REML is invariant):
   # remove the OLS fit so a large mean (or any large X effect) costs no precision
-  b0 <- qr.coef(qr(X), y); y <- y - drop(X %*% b0)
+  b0 <- drop(crossprod(X, y)); y <- y - drop(X %*% b0)
 
   # Spectral decomposition of K = ZZ' on its range: U1 (n x r) orthonormal, xi > 0
   # (n <= m: all n eigenvectors of ZZ'; n > m: the left singular vectors of Z with
@@ -132,10 +135,10 @@ fit_rrblup <- function(y, Z, X = NULL) {
   beta <- drop(f$beta)
   u <- drop(crossprod(Z, U1 %*% (f$w * (eta - drop(Xr %*% beta)))))
   Vu <- f$rss / df
-  # `mixed.solve()` drops the constant log|X'X| from the REML objective
-  obj <- f$obj - as.numeric(determinant(XtX, logarithm = TRUE)$modulus)
-  beta <- beta + b0                                 # back to the original y
-  names(u) <- colnames(Z); names(beta) <- colnames(X)
+  # log|A| in the orthonormal basis already omits log|X'X|, as `mixed.solve()` does
+  obj <- f$obj
+  beta <- drop(backsolve(Rx, beta + b0))            # original y and design
+  names(u) <- colnames(Z); names(beta) <- cn
   list(Vu = Vu, Ve = d * Vu, beta = beta, u = u,
        LL = -0.5 * (obj + df + df * log(2 * pi / df)), lambda = d)
 }

@@ -2325,3 +2325,9 @@ was better (a 1469-draw seeded spectrum is the regression test): the grid now sp
 of the old points). (b) The full-rank check used `qr(X'X)` (squared condition number) and rejected a valid
 design such as `cbind(1, 1 + 1e-4 x)`; it now uses `qr(X)`. The kappa/factor-count formulas stay
 UNVERIFIABLE (package-specific). A fifth review is owed for these two fixes.
+
+**Round 5 (Codex, 2026-11-30): THEORY: FAIL (1), fixed.** Three bases of the same `col(X)` (one nearly collinear,
+`cbind(1, 1 + 1e-4 x)`) gave `lambda` 70.08 vs 106.51 and a 28% marker-effect gap: the normal equations in the
+given basis lose precision. `fit_rrblup()` now works in the orthonormal basis `X = Q R` (`beta = R^-1 beta_q`);
+`log|A|` in that basis omits `log|X'X|` exactly as `mixed.solve()` does, so `LL` is unchanged. Test: the three
+bases agree. A sixth review of this fix is owed.
