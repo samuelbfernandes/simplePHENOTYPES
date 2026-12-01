@@ -327,8 +327,11 @@ optimum_contribution <- function(x, merit = "bv", trait = 1L,
   # The trait the merit was ranked on, as select_ind() stores it (DECISION-048);
   # sample_parents() passes it to the parents. NULL (kept as an entry) when the
   # phenotype defines no storable trait; absent when `x` is not a phenotype_sim.
+  # The stored trait is replication 1's architecture, so it is stored only when
+  # the merit's replication shares it (rep 1, or loci and effects fixed across
+  # replications); with vary_qtn and rep > 1 the parents carry none.
   if (inherits(x, "phenotype_sim") && inherits(x$geno, "Population")) {
-    out["trait"] <- list(.freeze_trait(x))
+    out["trait"] <- list(if (rep == 1L || !isTRUE(x$vary_qtn)) .freeze_trait(x))
   }
   structure(out, class = "ocs")
 }
@@ -405,7 +408,9 @@ print.ocs <- function(x, ...) {
 #'   When `ocs` was computed on a `phenotype_sim`, the parents also carry its
 #'   trait, exactly as the individuals returned by [select_ind()] do (see
 #'   [population_trait()]), so the next [simulate_phenotype()] stage on their
-#'   progeny reuses it (`refit = FALSE`) instead of fitting a new one.
+#'   progeny reuses it (`refit = FALSE`) instead of fitting a new one. (Not with
+#'   `vary_qtn = TRUE` and `rep > 1`: the trait is the first replication's
+#'   architecture, so the parents then carry none.)
 #' @seealso [optimum_contribution()], [recurrent_selection()].
 #' @export
 #' @examples

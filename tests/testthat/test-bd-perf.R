@@ -112,6 +112,17 @@ test_that("ph -> OCS -> sample_parents -> DH -> ph2 reuses the trait (no refit)"
   par_e <- sample_parents(optimum_contribution(ph_v, merit = "bv", lambda = 5),
                           f2, n = 8, seed = 4)
   expect_null(par_e$trait)
+  # review F1: merit from replication 2 of a vary_qtn simulation is not replication
+  # 1's architecture, so the parents must not carry (and later reuse) rep 1's trait
+  ph_r <- simulate_phenotype(f2, h2 = 0.5, n_reps = 2, vary_qtn = TRUE, seed = 17) |>
+    additive(n_qtn = 5)
+  expect_null(sample_parents(optimum_contribution(ph_r, rep = 2, lambda = 0), f2,
+                             n = 8, seed = 3)$trait)
+  expect_false(is.null(sample_parents(optimum_contribution(ph_r, rep = 1, lambda = 0),
+                                      f2, n = 8, seed = 3)$trait))
+  ph_f <- simulate_phenotype(f2, h2 = 0.5, n_reps = 2, seed = 17) |> additive(n_qtn = 5)
+  expect_false(is.null(sample_parents(optimum_contribution(ph_f, rep = 2, lambda = 0),
+                                      f2, n = 8, seed = 3)$trait))
   # an ocs from a numeric merit (no phenotype) leaves the population's trait alone
   oc_num <- optimum_contribution(f2, merit = stats::setNames(rnorm(60), f2$ids), lambda = 5)
   expect_false("trait" %in% names(oc_num))

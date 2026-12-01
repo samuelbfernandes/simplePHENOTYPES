@@ -18,7 +18,9 @@
   the parents, as `select_ind()` does for its selected individuals (DECISION-048), so in ph -> OCS ->
   `sample_parents()` -> DH -> ph2 the next `simulate_phenotype()` stage reuses the trait (`refit = FALSE`)
   instead of fitting a new one and a new residual variance. An `ocs` object from a phenotype carries
-  the trait; one built from a numeric merit leaves the population's trait as it was.
+  the trait (but not when the merit is from replication > 1 of a `vary_qtn = TRUE` simulation, whose
+  architecture differs from the stored first replication's: the parents then carry none); one built from a
+  numeric merit leaves the population's trait as it was.
 * Founder pedigree keys (`as_population()`, `population_from_haplotypes()`) are hashed column by column in
   the Rust core instead of through per-founder strand strings. The keys are byte-for-byte the same as
   before (same canonical text, same FNV-1a-128), so saved populations, pedigrees and every consumer of a
