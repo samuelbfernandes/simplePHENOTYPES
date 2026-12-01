@@ -1,5 +1,12 @@
 # simplePHENOTYPES (development version)
 
+## Multi-parent `double_haploid()`
+
+* `double_haploid(pop, n = )` on a `Population` of several individuals makes `n` doubled haploids from each parent
+  in one pass through the Rust `mate_many_core` (one preallocated output), instead of one R call per parent plus
+  `do.call(c, ...)`. Same draws, keys, ids and pedigree as the looped, pooled calls under one seed. `n` must be
+  given explicitly; a bare `double_haploid(pop)` on a many-individual population still errors.
+
 ## Compiled-BLAS REML RR-BLUP
 
 * New `fit_rrblup(y, Z, X = NULL)`: REML ridge-regression BLUP of marker effects, a one-for-one replacement

@@ -35,16 +35,17 @@ and then doubled, so every individual is completely homozygous at every
 marker. This is the one-generation route to a fully inbred line, and the
 result contains no heterozygotes at all.
 }
-\section{Many doubled-haploid families in one call}{
+\section{Many parents in one call}{
 
-\code{double_haploid()} takes one parent. To make doubled haploids from many
-parents (or many families from one) call \code{\link[=mate]{mate()}} with a plan whose rows have
-\code{design = "dh"}, e.g.
-\code{mate(data.frame(mother = ids, father = ids, n = 100, design = "dh"), pop)}:
-all rows are executed in one pass through the Rust core, with the same random
-draws, in the same order, and the same progeny and pedigree as calling
-\code{double_haploid()} on each parent in turn under one seed, at a fraction of the
-cost per call (see \code{\link[=mate]{mate()}}).
+With \code{parent} a \code{Population} of several individuals \strong{and \code{n} given
+explicitly}, \code{n} doubled haploids are made from each parent in one pass
+through the Rust core (\code{mate_many_core}, one preallocated output). The meioses
+are drawn parent after parent, so under one seed the progeny, pedigree keys
+and ids are exactly those of \code{do.call(c, lapply(seq_len(k), function(i) double_haploid(parent[i], n)))}, without the per-call overhead and
+the pooling copy. The result is one \code{Population} of \code{n * k} individuals, parent
+by parent, with \code{origin} \code{"double_haploid(<k> parents)"}. Without an explicit
+\code{n}, a many-individual \code{parent} is still an error. For other mating designs
+per row use \code{\link[=mate]{mate()}} with a plan.
 }
 
 \examples{
