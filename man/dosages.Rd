@@ -4,13 +4,20 @@
 \alias{dosages}
 \title{Dosage matrix of a Population}
 \usage{
-dosages(x)
+dosages(x, loci = NULL)
 }
 \arguments{
 \item{x}{a \code{Population}.}
+
+\item{loci}{optional loci to return, as marker names (matched against the
+map) or whole-number marker indices, in the order wanted (repeats allowed).
+Only these rows are materialized, so a few loci of a large population cost
+memory in proportion to the loci asked for, not to the whole genome.
+Default \code{NULL}: every marker.}
 }
 \value{
-An integer matrix of markers by individuals, coded -1/0/1.
+An integer matrix of markers (the \code{loci}, when given) by individuals,
+coded -1/0/1.
 }
 \description{
 Dosage matrix of a Population
@@ -19,4 +26,5 @@ Dosage matrix of a Population
 data("SNP55K_maize282_maf04")
 pop <- as_population(SNP55K_maize282_maf04, individuals = 1:3)
 dim(dosages(pop))
+dosages(pop, loci = c(1, 5, 9))
 }

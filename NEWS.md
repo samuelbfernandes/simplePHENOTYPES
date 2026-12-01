@@ -1,5 +1,12 @@
 # simplePHENOTYPES (development version)
 
+## Subset loci before materializing dosages
+
+* `dosages(pop, loci = )` returns only the requested loci (marker names or indices). `additive_value()`,
+  `genotypic_value()`, `gxe_value()` and `phenotype_value()` now expand only their `qtn` rows instead of the
+  whole dense dosage matrix, and `phenotype_value(gxe = )` scores the additive and G x E parts from one pass.
+  Values and random streams are unchanged (TODO Program 4, item 1).
+
 ## Compiled-BLAS REML RR-BLUP
 
 * New `fit_rrblup(y, Z, X = NULL)`: REML ridge-regression BLUP of marker effects, a one-for-one replacement
