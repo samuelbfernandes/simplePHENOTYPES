@@ -296,7 +296,11 @@ optimum_contribution <- function(x, merit = "bv", trait = 1L,
   # shortcut: an explicit penalty above 1e100 is solved on the objective divided
   # by lambda (same optimum), since lambda * c'Gc would overflow; ordinary
   # penalties take sc = 1 and are untouched.
-  if (is.null(lam_n) && lam > 1e100) sc <- lam
+  tol_n <- tol
+  if (is.null(lam_n) && lam > 1e100) {
+    sc <- lam
+    tol_n <- tol / sc                           # tol is on the merit scale
+  }
   if (is.null(lam_n)) lam_n <- lam / sc
 
   # lambda scales linearly with the merit scale (c is unchanged under
@@ -309,7 +313,7 @@ optimum_contribution <- function(x, merit = "bv", trait = 1L,
   c_opt <- if (!is.null(c_mix)) {
     structure(c_mix, converged = TRUE, gap = 0)
   } else {
-    .frank_wolfe(g / sc, if (gsc == 1) G else G / gsc, lam_n, max_iter, tol)
+    .frank_wolfe(g / sc, if (gsc == 1) G else G / gsc, lam_n, max_iter, tol_n)
   }
   # The away-step optimizer converges to `tol` on well-posed problems, so a
   # failure to converge within max_iter is a genuine signal that the returned
@@ -714,6 +718,17 @@ sample_parents <- function(ocs, pop, n, seed = NULL,
     list(lambda = if (lam_n == 0) 0 else lam_n * (sc / sg), scale = sc,
          gscale = sg, lambda_n = lam_n, c_mix = c_mix)
   }
+  # Coancestry of the point c_a + t (c_b - c_a) is a convex quadratic in t; with
+  # coancestry(c_a) < target <= coancestry(c_b), return the point that meets it.
+  blend_to <- function(c_a, c_b) {
+    dv <- c_b - c_a
+    qa <- 0.5 * sum(dv * (Gn %*% dv))
+    qb <- sum(dv * (Gn %*% c_a))
+    qc <- 0.5 * sum(c_a * (Gn %*% c_a)) - target
+    if (!(qa > 0)) return(NULL)
+    tt <- (-qb + sqrt(max(qb^2 - 4 * qa * qc, 0))) / (2 * qa)
+    if (is.finite(tt) && tt > 0 && tt <= 1) as.numeric(c_a + tt * dv) else NULL
+  }
   c0 <- coan_at(0)                          # unconstrained (merit only)
   if (enforce_below && c0 <= target) return(done(0))   # constraint slack
   # Floating-point-correct comparison: c0 and the target are O(1) coancestries, so
@@ -729,6 +744,19 @@ sample_parents <- function(ocs, pop, n, seed = NULL,
     return(done(0))                         # target equals the unconstrained optimum
   }
   if (!enforce_below && c0 < target) {
+    # With tied best merits every point of their face is merit-optimal, so a
+    # higher coancestry is reachable at lambda = 0: blend toward the tied vertex
+    # with the largest coancestry.
+    tied <- which(gn >= max(gn) - tol)
+    if (length(tied) > 1L) {
+      v <- tied[which.max(diag(Gn)[tied])]
+      if (0.5 * Gn[v, v] >= target) {
+        e_v <- replace(numeric(length(gn)), v, 1)
+        c_z <- .frank_wolfe(gn, Gn, 0, max_iter, tol)
+        c_t <- if (isTRUE(attr(c_z, "converged"))) blend_to(c_z, e_v)
+        if (!is.null(c_t)) return(done(0, c_t))
+      }
+    }
     # A non-negative penalty can only lower coancestry, so a target above the
     # unconstrained optimum's coancestry cannot be met; say so instead of quietly
     # returning the (near-)unconstrained solution.
@@ -777,15 +805,10 @@ sample_parents <- function(ocs, pop, n, seed = NULL,
   if (!enforce_below && abs(coan_u(hi) - target) > 1e-6 * abs(target)) {
     c_hi <- .frank_wolfe(gn, Gn, hi * lref, max_iter, tol)
     c_lo <- .frank_wolfe(gn, Gn, lo * lref, max_iter, tol)
-    dv <- c_lo - c_hi
-    qa <- 0.5 * sum(dv * (Gn %*% dv))
-    qb <- sum(dv * (Gn %*% c_hi))
-    qc <- 0.5 * sum(c_hi * (Gn %*% c_hi)) - target
-    if (qa > 0) {
-      tt <- (-qb + sqrt(max(qb^2 - 4 * qa * qc, 0))) / (2 * qa)
-      if (is.finite(tt) && tt > 0 && tt < 1) {
-        c_mix <- as.numeric(c_hi + tt * dv)
-      }
+    # only blend solutions that converged: a blend of unconverged iterates would
+    # hide the non-convergence warning
+    if (isTRUE(attr(c_hi, "converged")) && isTRUE(attr(c_lo, "converged"))) {
+      c_mix <- blend_to(c_hi, c_lo)
     }
   }
   done(hi * lref, c_mix)

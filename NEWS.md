@@ -16,6 +16,9 @@
   an explicit `lambda` above 1e100 no longer overflows; a slack `max_coancestry` at extreme scale reports
   `lambda = 0` instead of `NaN`; and the convergence gap is evaluated at the returned point, so an exact
   optimum reached on the last iteration is no longer reported as not converged.
+* `optimum_contribution()`: an explicit `lambda` above 1e100 now scales `tol` with the objective, so the solve no
+  longer stops early at a wrong optimum; and with tied best merits, a `target_coancestry` above the merit-only
+  solution's is met (without a warning) whenever the tied-merit set can reach it.
 * `mate()` documentation: maps equal within the 1e-8 tolerance run on the first mother's map, so a batch
   can differ from row-by-row calls only for maps that differ inside that tolerance.
 

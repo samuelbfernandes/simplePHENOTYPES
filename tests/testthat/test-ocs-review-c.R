@@ -42,3 +42,22 @@ test_that("F5: the exact optimum reached on the last iteration is not called non
                                                lambda = 2, max_iter = 1))
   expect_equal(unname(oc$contributions), c(.25, .75))
 })
+
+test_that("D1: a huge explicit penalty reaches the same optimum as its rescaled problem", {
+  pop <- ocs_pop2c()
+  G <- named_G(pop, 1e-101 * diag(2))
+  oc <- optimum_contribution(pop, merit = c(0, 1), G = G, lambda = 1e101)
+  expect_equal(unname(oc$contributions), c(0, 1), tolerance = 1e-6)
+})
+
+test_that("D2: with tied best merits a higher target coancestry is reachable at lambda 0", {
+  pop <- ocs_pop2c()
+  G <- named_G(pop, diag(2))
+  expect_no_warning(oc <- optimum_contribution(pop, merit = c(1, 1), G = G,
+                                               target_coancestry = .4))
+  expect_equal(oc$coancestry, .4, tolerance = 1e-6)
+  expect_equal(oc$merit, 1)
+  # above the tied face's maximum (0.5) it is still unreachable, with a warning
+  expect_warning(optimum_contribution(pop, merit = c(1, 1), G = G,
+                                      target_coancestry = .6), "above")
+})
