@@ -1,7 +1,12 @@
 ## Open from the fit_rrblup() Codex review (2026-11-30, not part of SPEC-0035)
 
-- [x] **Done 2026-12-01 (3e861e2): per-gene `omega` passed and used. Codex second-model review: THEORY PASS; caveats (both
-      pre-existing): the estimator is an approximation, and the `"beta"` path plugs in the expected omega (0.25).**
+- [x] **Done 2026-12-01 (3e861e2): per-gene `omega` passed and used. Reviews: the in-session Codex review of 3e861e2
+      (2026-12-01) returned THEORY FAIL (BLOCK) on two pre-existing defects, not on the per-gene change (O1: epistasis cancellation
+      zeroes genetic variance silently; O2: the kappa formula ignores cis/trans LD normalisation; both logged on
+      `mac/todo-open-items-9ab5c7`); the second-model review of the diff returned PASS (reported by the TODO-list session,
+      not re-run here). Caveats: the estimator is an approximation, and the `"beta"` path plugs in the expected omega (0.25).
+      Test gap: the caller test ("mimic mode passes per-gene cis_fraction") does not catch a regression to the old scalar
+      `mean(omega)` call (it passed on the pre-fix code); only the estimator test does.**
       `.tx_estimate_kappa()` (R/transcriptome_mimic.R) applied the genetic trans correction with the *mean* cis fraction,
       `mean(sqrt(h2 (1 - mean(omega))))^2`, where its own documentation has the per-gene
       `mean(sqrt(h2 (1 - omega)))^2`; the caller averages `cis_fraction` before passing it. Example: `h2 = 0.5`,
