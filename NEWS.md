@@ -1,5 +1,24 @@
 # simplePHENOTYPES (development version)
 
+## Fixes from the OCS theory review (November 2026)
+
+* `optimum_contribution(target_coancestry =, max_coancestry =)`: the penalty search now runs relative to
+  the problem's scale (merit spread over the mean coancestry diagonal) with a relative stopping rule, so a
+  target is met when the needed penalty is far below 1 (e.g. a large `G` with a small merit), where it
+  used to stop at an absolute resolution and return a higher coancestry and lower merit without a warning.
+* `optimum_contribution()`: the positive semi-definite check on `G` is relative to `G`'s own scale, so a
+  small indefinite `G` (e.g. `1e-9 * matrix(c(1, 2, 2, 1), 2)`) is rejected instead of giving a false
+  convergence.
+* `sample_parents()`: the documentation no longer says copies of a parent are never adjacent; the slot
+  order is random and copies can fall next to each other.
+* `optimum_contribution()`: `G` is checked for symmetry relative to its own scale; a `target_coancestry`
+  that falls in a jump of coancestry versus penalty (tied merits) is met by blending the two tied optima;
+  an explicit `lambda` above 1e100 no longer overflows; a slack `max_coancestry` at extreme scale reports
+  `lambda = 0` instead of `NaN`; and the convergence gap is evaluated at the returned point, so an exact
+  optimum reached on the last iteration is no longer reported as not converged.
+* `mate()` documentation: maps equal within the 1e-8 tolerance run on the first mother's map, so a batch
+  can differ from row-by-row calls only for maps that differ inside that tolerance.
+
 ## Performance and memory for breedingDesigner (SPEC-0035 quick wins)
 
 * `dosages(x, loci = )` builds only the requested rows (`cis[idx, ] + trans[idx, ] - 1L`).
