@@ -113,7 +113,7 @@ marker_select <- function(pop, markers, favorable = 1L,
 
   ids <- pop$ids
   N <- length(ids)
-  z <- dosages(pop)[idx, , drop = FALSE] * favorable     # +1 favourable homozygote
+  z <- dosages(pop, loci = idx) * favorable     # +1 favourable homozygote
   met <- ifelse(requirement == "homozygote", 1, 0)
   ok <- z >= met                                          # carrier: z >= 0
   n_met <- colSums(ok)

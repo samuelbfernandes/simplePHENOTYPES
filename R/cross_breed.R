@@ -138,8 +138,7 @@ heterosis <- function(pop, breeds, qtn, a, d = 0) {
   mu <- mean(genotypic_value(pop, qtn, a, d))
   base <- sum(frac * mu_b[names(frac)])
   gam <- lapply(breeds, function(b) {
-    rowMeans(dosages(b)[.resolve_geno_qtn(b, qtn, "heterosis")$idx, ,
-                        drop = FALSE] + 1) / 2
+    rowMeans(.resolve_geno_qtn(b, qtn, "heterosis")$dose + 1) / 2
   })
   nb <- length(breeds)
   # distinct pairs only: a breed mated with itself is not a crossbreed

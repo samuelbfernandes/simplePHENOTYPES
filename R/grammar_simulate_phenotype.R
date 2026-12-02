@@ -999,7 +999,7 @@ simulate_phenotype <- function(geno = NULL,
     EXPR = sim$kind,
     "matrix"     = g[, idx, drop = FALSE],
     "data.frame" = t(as.matrix(g[idx, -(1:5), drop = FALSE])),
-    "population" = t(dosages(g)[idx, , drop = FALSE]),
+    "population" = t(dosages(g, loci = idx)),
     stop("Unknown genotype storage kind: ", sim$kind, call. = FALSE)
   )
   storage.mode(out) <- "double"

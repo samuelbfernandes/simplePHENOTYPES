@@ -187,9 +187,9 @@ combining_ability <- function(candidates, testers = NULL, qtn, a, d = 0,
   cand_ids <- candidates$ids
   test_ids <- if (design == "diallel") cand_ids else testers$ids
   if (method == "expected") {
-    xc <- dosages(candidates)[r$idx, , drop = FALSE] + 1   # gene content 0/1/2
+    xc <- dosages(candidates, loci = r$idx) + 1   # gene content 0/1/2
     xt <- if (design == "diallel") xc else
-      dosages(testers)[r$idx, , drop = FALSE] + 1
+      dosages(testers, loci = r$idx) + 1
     Y <- .expected_cross_means(xc / 2, xt / 2, a, d)
     dimnames(Y) <- list(cand_ids, test_ids)
     extra <- list()
