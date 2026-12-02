@@ -6,9 +6,15 @@
   `mean(sqrt(h2 (1 - omega)))^2`, as documented, instead of the term at the mean cis fraction. A scalar `cis_fraction`
   gives the same `kappa` as before; a per-gene `cis_fraction` vector changes it (`h2 = 0.5`, `omega = rep(0:1, 20)`
   subtracts 0.125, not 0.25). `"beta"` still plugs in its expected value 0.25.
-* `kappa` from `simulate_transcriptome(mimic = )` is documented as valid only without cis/trans LD (no genetic covariance
-  across genes beyond the module trans term). Under LD it can be biased (a two-identical-marker reproducer gives 0.51
-  for a true 0.30). Documentation only: estimates are unchanged.
+* `kappa` from `simulate_transcriptome(mimic = )` now corrects the cis/trans LD bias for one module (`n_factors = 1`,
+  Codex O2; partly fixed: `n_factors > 1` is still open). The genetic term it
+  subtracts is the within-module covariance of the genetic scores the generator realizes, not the no-LD closed form. The
+  generator makes one extra pass over its genetic draws; the RNG stream is unchanged. A two-identical-marker reproducer
+  gives 0.30 (was 0.51) for a true 0.30. Mimic `kappa` values change in general; non-mimic output is unchanged.
+  `$calibration` reports `kappa_terms` (`r_within`, `gen_term`, `scale_term`). Shortcut: `kappa` is 0 when the residual
+  share is below `2 sqrt(2 / n) / T`, a heuristic guard (`kappa_terms` are still reported). Limit: for
+  `n_factors > 1` the input's within-module correlation still comes from the spiked inversion, which strong cis/trans LD
+  can bias (identical markers, `n_factors = 2`, `cis_fraction = 0.8`: `kappa` 1 for a true 0.30).
 
 ## Compiled-BLAS REML RR-BLUP
 

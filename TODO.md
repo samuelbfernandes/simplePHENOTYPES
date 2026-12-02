@@ -12,12 +12,14 @@
       `sd(G0) <= 1e-9`, with no fallback or warning. Repro: two collinear markers, `epistasis = 0.5`, `h2 = 0.6`:
       `Var(genetic_expression) = 0`, no warning; `epistasis` 0.49 or 0.51 gives 0.6. Fix: explicit handling or a rejection.
 - [ ] **Codex defect O2 (pre-existing, found 2026-12-01): LD-dependent bias in mimic co-expression calibration.**
-      Restricted and documented 2026-12-02 (`.tx_estimate_kappa()` scope note; `simulate_transcriptome()` `@param mimic`
-      and `kappa` text); not fixed. The genetic trans correction assumes no genetic covariance across genes beyond the module trans term (no cis/trans LD). Reproducer: `X =
-      cbind(m1 = z, m2 = z)` (identical markers), `h2 = 0.5`, `cis_fraction = 0.2`, `residual_module_fraction = 0.3`:
-      mimic `kappa` 0.51 vs true 0.30. Review record: `dev/.audit/transcripts/review-20261201-172648.md` on
-      `mac/fervent-banach-7edf45` (untracked in git). Open: a covariance-aware formula (needs a second-model theory
-      review) or a runtime check for linked genotypes.
+      Partly fixed 2026-12-02 on `mac/covariance-kappa` (not pushed): for `n_factors = 1` the genetic term is the within-module covariance the
+      generator realizes (`.tx_kappa_fit()`, pass 1 of the generator), not the no-LD closed form. Identical-marker
+      reproducer (true 0.30): 0.51 -> 0.30. Downward counterexample (cor(c, t) = -0.5, cor(c, c) = 0.25, h2 = 0.5,
+      omega = 0.2): closed form 0.25 -> 0.30 (`tests/testthat/test-transcriptome-kappa-ld.R`). Open: a standard error for
+      `kappa`; when the residual share is below `2 sqrt(2/n)/T` (heuristic guard), `kappa` is set to 0. For `n_factors > 1` the
+      input's `r_w` uses the spiked inversion, which strong cis/trans LD can bias (open; the Q = 1 path is membership-free).
+      Review record:
+      `dev/.audit/transcripts/review-20261201-172648.md` (untracked in git).
 
 - [x] **Done 2026-12-01 (3e861e2): per-gene `omega` passed and used. Codex second-model review: THEORY PASS; caveats (both
       pre-existing): the estimator is an approximation, and the `"beta"` path plugs in the expected omega (0.25).**
