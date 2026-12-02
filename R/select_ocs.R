@@ -752,7 +752,8 @@ sample_parents <- function(ocs, pop, n, seed = NULL,
       v <- tied[which.max(diag(Gn)[tied])]
       if (0.5 * Gn[v, v] >= target) {
         e_v <- replace(numeric(length(gn)), v, 1)
-        c_t <- blend_to(.frank_wolfe(gn, Gn, 0, max_iter, tol), e_v)
+        c_z <- .frank_wolfe(gn, Gn, 0, max_iter, tol)
+        c_t <- if (isTRUE(attr(c_z, "converged"))) blend_to(c_z, e_v)
         if (!is.null(c_t)) return(done(0, c_t))
       }
     }
@@ -804,7 +805,11 @@ sample_parents <- function(ocs, pop, n, seed = NULL,
   if (!enforce_below && abs(coan_u(hi) - target) > 1e-6 * abs(target)) {
     c_hi <- .frank_wolfe(gn, Gn, hi * lref, max_iter, tol)
     c_lo <- .frank_wolfe(gn, Gn, lo * lref, max_iter, tol)
-    c_mix <- blend_to(c_hi, c_lo)
+    # only blend solutions that converged: a blend of unconverged iterates would
+    # hide the non-convergence warning
+    if (isTRUE(attr(c_hi, "converged")) && isTRUE(attr(c_lo, "converged"))) {
+      c_mix <- blend_to(c_hi, c_lo)
+    }
   }
   done(hi * lref, c_mix)
 }
