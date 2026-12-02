@@ -6,6 +6,9 @@
   `mean(sqrt(h2 (1 - omega)))^2`, as documented, instead of the term at the mean cis fraction. A scalar `cis_fraction`
   gives the same `kappa` as before; a per-gene `cis_fraction` vector changes it (`h2 = 0.5`, `omega = rep(0:1, 20)`
   subtracts 0.125, not 0.25). `"beta"` still plugs in its expected value 0.25.
+* `kappa` from `simulate_transcriptome(mimic = )` is documented as valid only without cis/trans LD (no genetic covariance
+  across genes beyond the module trans term). Under LD it can be biased (a two-identical-marker reproducer gives 0.51
+  for a true 0.30). Documentation only: estimates are unchanged.
 
 ## Compiled-BLAS REML RR-BLUP
 

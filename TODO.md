@@ -12,8 +12,12 @@
       `sd(G0) <= 1e-9`, with no fallback or warning. Repro: two collinear markers, `epistasis = 0.5`, `h2 = 0.6`:
       `Var(genetic_expression) = 0`, no warning; `epistasis` 0.49 or 0.51 gives 0.6. Fix: explicit handling or a rejection.
 - [ ] **Codex defect O2 (pre-existing, found 2026-12-01): LD-dependent bias in mimic co-expression calibration.**
-      Codex BLOCK (review-20261201-172648) reports it; its evidence is not yet written up here. Read the review file
-      (`dev/.audit/transcripts/review-20261201-172648.md` on mac/fervent-banach-7edf45) before fixing.
+      Restricted and documented 2026-12-02 (`.tx_estimate_kappa()` scope note; `simulate_transcriptome()` `@param mimic`
+      and `kappa` text); not fixed. The genetic trans correction assumes no genetic covariance across genes beyond the module trans term (no cis/trans LD). Reproducer: `X =
+      cbind(m1 = z, m2 = z)` (identical markers), `h2 = 0.5`, `cis_fraction = 0.2`, `residual_module_fraction = 0.3`:
+      mimic `kappa` 0.51 vs true 0.30. Review record: `dev/.audit/transcripts/review-20261201-172648.md` on
+      `mac/fervent-banach-7edf45` (untracked in git). Open: a covariance-aware formula (needs a second-model theory
+      review) or a runtime check for linked genotypes.
 
 - [x] **Done 2026-12-01 (3e861e2): per-gene `omega` passed and used. Codex second-model review: THEORY PASS; caveats (both
       pre-existing): the estimator is an approximation, and the `"beta"` path plugs in the expected omega (0.25).**

@@ -165,6 +165,17 @@
 #' own estimator (the spiked-model inversion is a standard random-matrix result;
 #' no page-level source is claimed). With `h2 = 0` (default) no genetic trans
 #' correction is applied.
+#'
+#' Scope (restriction, not a fix): the correction assumes the generator's genetic
+#' scores have no covariance across genes beyond the shared module trans term, i.e.
+#' cis/trans scores are approximately uncorrelated (no LD among causal loci). When
+#' they are linked, the generator normalizes them jointly and the subtracted term
+#' no longer matches the within-module genetic covariance. Reproducer (review
+#' 2026-12-01, `dev/.audit/transcripts/review-20261201-172648.md` on
+#' `mac/fervent-banach-7edf45`, not tracked in git): two identical markers,
+#' `h2 = 0.5`, `cis_fraction = 0.2`, residual module fraction 0.3 gives a mimic
+#' `kappa` of 0.51 (true 0.30; the estimator at the true `h2` also gives 0.51).
+#' The bias is upward in this reproducer; its sign is not guaranteed in general.
 #' @keywords internal
 #' @noRd
 .tx_estimate_kappa <- function(Es, Q, h2 = 0, omega = 0.25) {

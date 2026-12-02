@@ -91,7 +91,10 @@ are regenerated as positively co-expressed) and only \code{n_factors} and \code{
 summarize the input's co-expression. \code{kappa} is the mean within-module
 correlation of the input after subtracting the genetic trans share implied by
 the GREML \code{h2} and \code{cis_fraction} (a spiked-covariance estimator, see
-\code{.tx_estimate_kappa()}); pure noise gives \code{kappa} near 0. The per-gene GREML
+\code{.tx_estimate_kappa()}); pure noise gives \code{kappa} near 0. \strong{Restriction:} that
+subtraction assumes no genetic covariance across genes beyond the module trans
+term. Under cis/trans LD in the input, \code{kappa} can be biased (a
+two-identical-marker reproducer gives 0.51 for a true 0.30; no fix yet). The per-gene GREML
 values are a \emph{distribution}-level calibration: for sparse eQTL architectures
 they do not match the truth gene by gene (per-gene sd about 0.1 at n = 280),
 and a warning is issued below 100 individuals. The estimates are returned in
