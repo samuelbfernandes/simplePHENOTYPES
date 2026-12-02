@@ -123,12 +123,20 @@
   }
   dc <- digit_strand(cis)
   dt <- digit_strand(trans)
-  # in blocks of founders, so at most a block of strand texts is held at once
   keys <- character(length(ids))
-  for (cols in split(seq_along(ids), (seq_along(ids) - 1L) %/% 1000L)) {
-    keys[cols] <- paste0("f", stable_hash_core(paste0(
-      head, id_part[cols], strand_part(cis, dc, cols),
-      strand_part(trans, dt, cols))))
+  if (dc && dt) {
+    # digit strands (the haplotypes of every Population): the Rust core feeds
+    # each column to the hash directly, with the same text, so the same key
+    # (no per-founder string is built)
+    keys <- paste0("f", founder_hash_core(paste0(head, id_part), cis, trans,
+                                          nrow(cis)))
+  } else {
+    # in blocks of founders, so at most a block of strand texts is held at once
+    for (cols in split(seq_along(ids), (seq_along(ids) - 1L) %/% 1000L)) {
+      keys[cols] <- paste0("f", stable_hash_core(paste0(
+        head, id_part[cols], strand_part(cis, dc, cols),
+        strand_part(trans, dt, cols))))
+    }
   }
   ped <- data.frame(key = keys, id = ids, mother = NA_character_,
                     father = NA_character_, generation = 0L,

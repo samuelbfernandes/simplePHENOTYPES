@@ -244,11 +244,12 @@ test_that("mating is reproducible from a seed and varies without one", {
   expect_identical(a, b)
 })
 
-test_that("mating functions require a single individual per parent", {
+test_that("cross() and selfcross() require a single individual per parent", {
   pop <- as_population(G, individuals = 1:3)
   expect_error(cross(pop, pop[1]), "exactly one individual")
   expect_error(selfcross(pop), "exactly one individual")
-  expect_error(double_haploid(pop), "exactly one individual")
+  # double_haploid() takes many parents (one family each); see test-bd-perf.R
+  expect_s3_class(double_haploid(pop, n = 2, seed = 1), "Population")
   expect_error(cross(pop[1], pop[2], n = 0), "positive")
 })
 
@@ -276,35 +277,4 @@ test_that("simulate_phenotype accepts a Population", {
   # Realized heritability should land near the requested proportion.
   expect_lt(abs(.realized_h2(ph) - 0.6), 0.25)   # absolute band
   expect_output(print(ph), "Population")
-})
-
-test_that("double_haploid(pop, n) over many parents equals looped single-parent calls under one seed", {
-  pop <- as_population(G, individuals = 1:4)
-  f1 <- cross(pop[1], pop[2], n = 3, seed = 1)
-  f1 <- c(f1, cross(pop[3], pop[4], n = 2, seed = 2))
-  for (intf in list(NULL, "poisson")) {
-    set.seed(11)
-    looped <- do.call(c, lapply(seq_len(5), function(i)
-      double_haploid(f1[i], n = 4, interference = intf)))
-    set.seed(11)
-    multi <- double_haploid(f1, n = 4, interference = intf)
-    expect_identical(multi$cis, looped$cis)
-    expect_identical(multi$trans, looped$trans)
-    expect_identical(multi$ids, looped$ids)
-    expect_identical(multi$keys, looped$keys)
-    expect_identical(multi$pedigree, looped$pedigree)
-    expect_identical(parentage(multi), parentage(looped))
-    expect_false(any(dosages(multi) == 0L))
-  }
-  # seed = is applied once, and the caller's RNG stream is left alone
-  set.seed(5); before <- runif(1)
-  set.seed(5); a <- double_haploid(f1, n = 2, seed = 9); after <- runif(1)
-  expect_identical(before, after)
-  expect_identical(dosages(a), dosages(double_haploid(f1, n = 2, seed = 9)))
-  expect_equal(ncol(a$cis), 10L)
-  # the single-parent path is untouched, and a bare many-parent call still errors
-  expect_identical(dosages(double_haploid(f1[2], n = 3, seed = 4)),
-                   dosages(double_haploid(f1[2], n = 3, seed = 4)))
-  expect_error(double_haploid(f1), "exactly one individual")
-  expect_error(double_haploid(f1, n = 0), "positive")
 })

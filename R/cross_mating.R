@@ -418,6 +418,7 @@
   total <- sum(n)
   cis <- res$cis
   trans <- res$trans
+  res <- NULL     # drop the second reference so dim<- reshapes in place (no copy)
   dim(cis) <- dim(trans) <- c(nrow(strands), total)
   list(cis = cis, trans = trans, rng_state = state, rng_after = after,
        draws = draws)
@@ -659,19 +660,21 @@ selfcross <- function(parent, n = 1, seed = NULL, interference = NULL) {
 #' result contains no heterozygotes at all.
 #'
 #' @section Many parents in one call:
-#' With `parent` a `Population` of several individuals **and `n` given
-#' explicitly**, `n` doubled haploids are made from each parent in one pass
-#' through the Rust core (`mate_many_core`, one preallocated output). The meioses
-#' are drawn parent after parent, so under one seed the progeny, pedigree keys
-#' and ids are exactly those of `do.call(c, lapply(seq_len(k),
-#' function(i) double_haploid(parent[i], n)))`, without the per-call overhead and
-#' the pooling copy. The result is one `Population` of `n * k` individuals, parent
-#' by parent, with `origin` `"double_haploid(<k> parents)"`. Without an explicit
-#' `n`, a many-individual `parent` is still an error. For other mating designs
-#' per row use [mate()] with a plan.
+#' `parent` may hold several individuals: `n` doubled haploids are then made
+#' from **each** of them, in one pass through the Rust core (the batched path of
+#' [mate()]) into one preallocated output, with no per-parent loop or pooling in
+#' R. The meioses are drawn parent after parent, in the order of `parent`, so
+#' the result has the same genotypes, pedigree keys and random stream as calling
+#' `double_haploid()` on each parent in turn under one seed and pooling the
+#' results with [c.Population()]; only the ids differ (`dh_1`, `dh_2`, ... over
+#' all progeny, in parent order) and `origin`. For other plans (several
+#' families per parent, crosses) call [mate()] directly.
 #'
 #' @inheritParams selfcross
-#' @return A `Population` of `n` fully homozygous progeny.
+#' @param parent a `Population` of one or more individuals (see "Many parents in
+#'   one call").
+#' @param n doubled haploids **per parent**.
+#' @return A `Population` of `n` fully homozygous progeny per parent.
 #' @seealso [cross()], [selfcross()]
 #' @references
 #' Toledo, F.H., Perez-Rodriguez, P., Crossa, J. and Burgueno, J. (2019). isqg:
@@ -687,56 +690,19 @@ selfcross <- function(parent, n = 1, seed = NULL, interference = NULL) {
 #' any(dosages(dh) == 0)
 double_haploid <- function(parent, n = 1, seed = NULL, interference = NULL) {
   .check_population(parent)
-  # several parents are made one call each only when `n` is given explicitly,
-  # so a bare double_haploid(pop) on a many-individual pop still errors
-  if (!missing(n) && n_individuals(parent) > 1L) {
-    return(.double_haploid_many(parent, n, seed, interference))
+  if (n_individuals(parent) > 1L) {
+    n <- .validate_count(n, "n", minimum = 1L)
+    interference <- .check_interference(interference, "double_haploid")
+    plan <- data.frame(mother = parent$ids, father = parent$ids, n = n,
+                       design = "dh", stringsAsFactors = FALSE)
+    out <- mate(plan, parent, seed = seed, prefix = "dh",
+                interference = interference)
+    attr(out, "plan") <- NULL
+    out$origin <- paste0("double_haploid(", n_individuals(parent), " parents)")
+    return(out)
   }
   .check_single(parent, "parent")
   .mate(parent, parent, n, "dh", seed,
         origin = paste0("double_haploid(", parent$ids, ")"),
         prefix = "dh_", interference = interference)
-}
-
-#' Doubled haploids of every individual of a Population, in one Rust call
-#'
-#' Same draws, keys, ids and pedigree as pooling `double_haploid(pop[i], n)` over
-#' `i` with `c()` under one seed (see `.mate_many()`).
-#' @keywords internal
-#' @noRd
-.double_haploid_many <- function(pop, n, seed, interference) {
-  .cite_isqg()
-  n <- .validate_count(n, "n", minimum = 1L)
-  seed <- .validate_seed(seed)
-  interference <- .check_interference(interference, "double_haploid")
-  pop <- .ensure_pedigree(pop)
-  k <- n_individuals(pop)
-  if (!is.null(seed)) {
-    old_seed <- .Random.seed_safe()
-    on.exit(.restore_seed(old_seed), add = TRUE)
-    set.seed(seed)
-  }
-  map <- pop$map
-  # strands: cis_1, trans_1, cis_2, trans_2, ...
-  strands <- cbind(pop$cis, pop$trans)[, c(rbind(seq_len(k), k + seq_len(k)))]
-  idx <- cbind(2L * seq_len(k) - 1L, 2L * seq_len(k))[, c(1L, 2L, 1L, 2L)]
-  res <- .mate_many(map, strands, idx, rep(n, k), rep("dh", k), interference)
-
-  own <- paste0("dh_", seq_len(n))
-  ids <- make.unique(rep(own, k), sep = "_")
-  cis <- res$cis
-  trans <- res$trans
-  dimnames(cis) <- dimnames(trans) <- list(map$snp, ids)
-  mp <- lapply(seq_len(k), function(i) {
-    p <- pop[i]
-    .mating_pedigree(p, p, "dh",
-                     list(rng_state = res$rng_state[[i]],
-                          rng_after = res$rng_after[[i]],
-                          draws = res$draws[[i]]), own)
-  })
-  keys <- unlist(lapply(mp, `[[`, "keys"), use.names = FALSE)
-  ped <- do.call(.pedigree_union, lapply(mp, `[[`, "pedigree"))
-  .new_population(map, cis, trans, ids, paste0("double_haploid(", k, " parents)"),
-                  keys = keys, pedigree = .pedigree_relabel(ped, keys, ids),
-                  trait = pop$trait)
 }

@@ -7,9 +7,10 @@
 double_haploid(parent, n = 1, seed = NULL, interference = NULL)
 }
 \arguments{
-\item{parent}{a single-individual \code{Population}.}
+\item{parent}{a \code{Population} of one or more individuals (see "Many parents in
+one call").}
 
-\item{n}{number of progeny.}
+\item{n}{doubled haploids \strong{per parent}.}
 
 \item{seed}{optional RNG seed. All randomness is drawn in R, so \code{set.seed()}
 before the call works equally well. With a \code{seed} the caller's RNG state is
@@ -27,7 +28,7 @@ no interference, the isqg random stream (the default before 2.0.0.9003).
 expected number of crossovers per Morgan is the same under every model.}
 }
 \value{
-A \code{Population} of \code{n} fully homozygous progeny.
+A \code{Population} of \code{n} fully homozygous progeny per parent.
 }
 \description{
 Produces \code{n} doubled-haploid progeny: a single recombinant gamete is drawn
@@ -37,15 +38,15 @@ result contains no heterozygotes at all.
 }
 \section{Many parents in one call}{
 
-With \code{parent} a \code{Population} of several individuals \strong{and \code{n} given
-explicitly}, \code{n} doubled haploids are made from each parent in one pass
-through the Rust core (\code{mate_many_core}, one preallocated output). The meioses
-are drawn parent after parent, so under one seed the progeny, pedigree keys
-and ids are exactly those of \code{do.call(c, lapply(seq_len(k), function(i) double_haploid(parent[i], n)))}, without the per-call overhead and
-the pooling copy. The result is one \code{Population} of \code{n * k} individuals, parent
-by parent, with \code{origin} \code{"double_haploid(<k> parents)"}. Without an explicit
-\code{n}, a many-individual \code{parent} is still an error. For other mating designs
-per row use \code{\link[=mate]{mate()}} with a plan.
+\code{parent} may hold several individuals: \code{n} doubled haploids are then made
+from \strong{each} of them, in one pass through the Rust core (the batched path of
+\code{\link[=mate]{mate()}}) into one preallocated output, with no per-parent loop or pooling in
+R. The meioses are drawn parent after parent, in the order of \code{parent}, so
+the result has the same genotypes, pedigree keys and random stream as calling
+\code{double_haploid()} on each parent in turn under one seed and pooling the
+results with \code{\link[=c.Population]{c.Population()}}; only the ids differ (\code{dh_1}, \code{dh_2}, ... over
+all progeny, in parent order) and \code{origin}. For other plans (several
+families per parent, crosses) call \code{\link[=mate]{mate()}} directly.
 }
 
 \examples{
