@@ -1,3 +1,23 @@
+## PRIORITY — bug from the PH plant-height project (2026-11-30): `filter_geno(indep_pairwise =)` runs out of memory on real chromosomes
+
+- [ ] **LD pruning builds a full marker x marker matrix per chromosome.** `.ld_sweep()` (`R/qc_filter_geno.R:524`)
+      computes `gmat <- dose_chr %*% t(dose_chr)` (line 556), then `covm`, `vrm`, `r2m`, `cmat` and `abs_r`, each
+      n x n for the whole chromosome; the NA path (line 567) does the same with `cor(t(dose_chr))`. Memory is
+      O(n^2) per chromosome, although `--indep-pairwise W S r2` only ever compares markers inside one window.
+      - Evidence: PH job 257949 (AHPCC, simplePHENOTYPES 2.0.0.9003), sorghum WEST 842 lines,
+        `filter_geno(g, indep_pairwise = c(50, 10, 0.9), code_as = "-101")` on Chr01 (319,904 MAC 20 markers):
+        `Error: cannot allocate vector of size 762.5 Gb` (= 319,904^2 x 8 bytes) after 25 min. Every sorghum
+        chromosome has 170-320k markers; maize US-NAM chromosomes fail the same way. A chromosome of n markers
+        needs about 6 x 8 n^2 bytes, so the function only works below ~20-30k markers per chromosome.
+      - Fix: compute r (and r2) only for the pairs inside the current window, as PLINK does: per window, take
+        `dose_chr[idx, ]` (window rows only), centre and scale, and form the window x window correlation
+        (`tcrossprod`), or a banded store of width `window`. `cor_sub()`, the VIF path and kb windows must read
+        from that store. Keep results identical to the current code (and to PLINK 1.9 `--indep-pairwise` on
+        complete calls): add a test that compares the new and old functions on a small chromosome, including
+        NA calls, monomorphic markers, kb windows and `indep_pairphase`/`indep`; and a memory test (e.g. 200k
+        markers x 100 lines must finish in well under 1 GB).
+      - Blocks: PH `prep_genotypes()` (genotype prep with simplePHENOTYPES only, SPEC-scripts D3') and its
+        comparison with the old PLINK prep (`setup/compare_genotype_prep.R`).
 ## Open from the fit_rrblup() Codex review (2026-11-30, not part of SPEC-0035)
 
 - [x] **Done 2026-12-01 (3e861e2): per-gene `omega` passed and used. Reviews: the in-session Codex review of 3e861e2
@@ -12,6 +32,27 @@
       `mean(sqrt(h2 (1 - omega)))^2`; the caller averages `cis_fraction` before passing it. Example: `h2 = 0.5`,
       `omega = rep(0:1, 20)` subtracts 0.25 instead of 0.125 (kappa 0.182 vs 0.432). Needs a decision (pass per-gene
       `omega`, or restrict to a scalar cis fraction and say so) and a Codex theory review.
+## PRIORITY — bug from the PH plant-height project (2026-11-30): `filter_geno(indep_pairwise =)` runs out of memory on real chromosomes
+
+- [ ] **LD pruning builds a full marker x marker matrix per chromosome.** `.ld_sweep()` (`R/qc_filter_geno.R:524`)
+      computes `gmat <- dose_chr %*% t(dose_chr)` (line 556), then `covm`, `vrm`, `r2m`, `cmat` and `abs_r`, each
+      n x n for the whole chromosome; the NA path (line 567) does the same with `cor(t(dose_chr))`. Memory is
+      O(n^2) per chromosome, although `--indep-pairwise W S r2` only ever compares markers inside one window.
+      - Evidence: PH job 257949 (AHPCC, simplePHENOTYPES 2.0.0.9003), sorghum WEST 842 lines,
+        `filter_geno(g, indep_pairwise = c(50, 10, 0.9), code_as = "-101")` on Chr01 (319,904 MAC 20 markers):
+        `Error: cannot allocate vector of size 762.5 Gb` (= 319,904^2 x 8 bytes) after 25 min. Every sorghum
+        chromosome has 170-320k markers; maize US-NAM chromosomes fail the same way. A chromosome of n markers
+        needs about 6 x 8 n^2 bytes, so the function only works below ~20-30k markers per chromosome.
+      - Fix: compute r (and r2) only for the pairs inside the current window, as PLINK does: per window, take
+        `dose_chr[idx, ]` (window rows only), centre and scale, and form the window x window correlation
+        (`tcrossprod`), or a banded store of width `window`. `cor_sub()`, the VIF path and kb windows must read
+        from that store. Keep results identical to the current code (and to PLINK 1.9 `--indep-pairwise` on
+        complete calls): add a test that compares the new and old functions on a small chromosome, including
+        NA calls, monomorphic markers, kb windows and `indep_pairphase`/`indep`; and a memory test (e.g. 200k
+        markers x 100 lines must finish in well under 1 GB).
+      - Blocks: PH `prep_genotypes()` (genotype prep with simplePHENOTYPES only, SPEC-scripts D3') and its
+        comparison with the old PLINK prep (`setup/compare_genotype_prep.R`).
+
 
 ## PRIORITY — requests from breedingDesigner SPEC-0035 (2026-11-22): Program 4 performance & memory parity with AlphaSimR
 
@@ -20,10 +61,12 @@ Evidence from the 100-replicate Bančič Program 4 (Figure 6) AHPCC benchmark (`
 - `BD + simplePHENOTYPES`: mean **`1012.6 s`/rep** (~7.7× slower), `MaxRSS = 11.3 GB` (`10,000` DH object = `1,076 MB`, 31× larger; multi-worker memory-bandwidth contention on 10 cores/node).
 
 **Tier 1 — Quick wins (no storage redesign; ~3–4× faster, ~5× less peak RAM):**
-- [ ] **1. Subset loci before materializing dosages (`dosages(pop, loci = ...)` and single-pass `phenotype_value()`).**
+- [x] **1. Subset loci before materializing dosages (`dosages(pop, loci = ...)` and single-pass `phenotype_value()`).**
       Currently `dosages(pop)[snp_chip, ]`, `additive_value()`, and `gxe_value()` materialize the full `14,000 × 10,000` `double` dosage matrix (`1.12 GB`) before subsetting — and `phenotype_value()` with `gxe` does it **twice** (`2.42 s` vs. AlphaSimR `0.00 s`; `.sp_gv()` `0.95 s`; `set_ebv()` `~1.5 s`). Add a `loci` argument to `dosages()` and index `cis[idx, ] + trans[idx, ] - 1L` directly on the requested rows, computing additive + G×E scores in a single pass.
-- [ ] **2. Vectorized multi-parent `double_haploid(pop, n = ...)` in Rust.**
+      *Done 2026-11-30: `dosages(loci =)`; the four scorers read only the causal rows, once (10,000 × 14,000: `phenotype_value(gxe =)` 0.88 s → 0.14 s, identical values).*
+- [x] **2. Vectorized multi-parent `double_haploid(pop, n = ...)` in Rust.**
       Currently `double_haploid()` requires a single-individual `parent`, forcing callers (`breedingDesigner:::.each_progeny()`) to loop 100× in R (`1.21 s`, `1.36 GB` list) and pool with `do.call(c, kids)` (`0.38 s`, `1.08 GB` copy; `2.4 GB` transient peak vs. AlphaSimR `makeDH()` `0.64 s`, `34.5 MB`). Extend the single-call Rust `mate_many_core` path to accept a multi-individual `Population` directly and preallocate one output matrix.
+      *Done 2026-11-30: `double_haploid(pop, n)` takes a multi-individual Population and runs the existing batched `mate()` path (identical draws, keys and genotypes to the single-parent loop; no R loop, no `do.call(c, ...)`); 100 × 100 DH on 14,000 loci 1.37 s → 0.97 s. The Rust meiosis dominates what is left, so the remaining gap to AlphaSimR is the Tier-2 storage work.*
 - [x] **3. Compiled REML RR-BLUP solver (Rust / BLAS-LAPACK).**
       In the 40 GS years per replicate, R-level `rrBLUP::mixed.solve(y, Z)` on `1,120 × 4,000` SNPs takes `5.81 s`/year (`~232 s`/rep) vs. `AlphaSimR::RRBLUP` `2.97 s`/year (`~120 s`/rep). A compiled REML solver operating directly on the SNP chip dosages (or `K = tcrossprod(X)` via `dsyrk` + `dsyevd`) halves GS fit time.
       *Done 2026-11-30 (DECISION-052): `fit_rrblup(y, Z, X)` in R BLAS/LAPACK (no Rust); 1,120 x 4,000 in ~2.0 s vs `mixed.solve` 6.1 s (reference BLAS, M-series); parity <= 6e-7 relative. Codex theory review owed; BD-side swap of the `mixed.solve` calls not done.*
@@ -476,18 +519,20 @@ Source: BD `docs/BREEDING_METHODS_CATALOG.md` ("Engine:" notes).
   by the diploid-per-subgenome coding.)
 - [ ] Python package — BD's canvas already generates Python for the planned
   `simplephenotypes` API (already `docs/ROADMAP.md` §8b).
-- [ ] **`sample_parents()` stores the phenotype's trait, as `select_ind()` does** (BD request
+- [x] **`sample_parents()` stores the phenotype's trait, as `select_ind()` does** (BD request
   2026-11-24; BD `TODO.md`, "An OCS stage that is the first selection defines no trait").
   DECISION-048 stores the trait only in `select_ind()`. When OCS is the first selection on a
   phenotype (ph -> ocs -> DH -> ph2), `sample_parents()` returns parents without the trait,
   so the next phenotype stage re-fits the trait and its residual variance. Storing it makes
   BD need no change.
-- [ ] **Vectorised founder-key hashing in `.founder_pedigree()`** (BD request 2026-11-24; BD
+  *Done 2026-11-30: `optimum_contribution()` keeps the frozen trait on the `ocs` and `sample_parents()` stores it on the parents (test: ph → OCS → `sample_parents` → DH → ph2, no refit, no warning).*
+- [x] **Vectorised founder-key hashing in `.founder_pedigree()`** (BD request 2026-11-24; BD
   `TODO.md`, same title). `as_population()` / `population_from_haplotypes()` key each
   individual with `paste(cis[, j], collapse = "")` + `paste(trans[, j], ...)` through
   `vapply`: 20 s of a 34 s alphasimr DH-stress cycle on a 10,000 x 14,000 population
   (BD `docs/validation/bancic-timing-2026-09-30-after-fix.md`). A column-wise hash in the
   Rust core (or over packed bit strings) would take milliseconds.
+  *Done 2026-11-30: `founder_hash_core()` streams each integer column into the FNV-1a-128 hash; keys are byte-identical to the old ones (checked at 2,000 and 10,000 × 14,000). The R-side text assembly had already been vectorised since the BD measurement, so the starting point was 2.58 s, now 0.90 s at 10,000 × 14,000 (0.56 s → 0.18 s at 2,000); what remains is the serial FNV chain (~280 MB of text), not milliseconds.*
 - [ ] **A `gxe()` layer in the `simulate_phenotype()` grammar** (BD request 2026-11-24; BD
   `TODO.md`, "A G×E trait (additive-by-environment)"). `gxe_value()` and
   `phenotype_value(gxe =, env =, var_env =)` exist (DECISION-049); BD needs the
