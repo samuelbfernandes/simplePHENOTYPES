@@ -267,7 +267,14 @@
   Tg <- nrow(Gpre); n <- ncol(Gpre)
   Gc <- Gpre - rowMeans(Gpre)                    # centre each gene's realized score
   v  <- rowSums(Gc^2) / (n - 1)                  # realized Var(G_g)
-  a  <- sqrt(1 - h2)
+  # correlation units: divide by the realized total sd sqrt(Var(G_g) + 1 - h2_g). It is
+  # 1 when Var(G_g) = h2_g; a gene with G = 0 is all residual after the mimic rescale
+  # (Codex O1). A gene with no variance at all keeps 1 (its terms are 0).
+  s  <- sqrt(v + 1 - h2)
+  s[!(s > 0)] <- 1
+  Gc <- Gc / s
+  v  <- v / s^2
+  a  <- sqrt(1 - h2) / s
   mod <- as.integer(module)
   nq  <- tabulate(mod, nbins = max(mod))[sort(unique(mod))]
   Ssum <- rowsum(Gc, mod)                        # per-module sums, sorted module order

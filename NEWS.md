@@ -9,7 +9,10 @@
 * `kappa` from `simulate_transcriptome(mimic = )` now corrects the cis/trans LD bias for one module (`n_factors = 1`,
   Codex O2; partly fixed: `n_factors > 1` is still open). The genetic term it
   subtracts is the within-module covariance of the genetic scores the generator realizes, not the no-LD closed form. The
-  generator makes one extra pass over its genetic draws; the RNG stream is unchanged. A two-identical-marker reproducer
+  generator makes one extra pass over its genetic draws and rewinds the RNG, so the final RNG state is unchanged under
+  the default `normal.kind` (Inversion); under `Box-Muller` a pending cached normal is dropped in mimic mode, so later
+  draws shift. Genes with no realized genetic score are scaled by their realized variance (Codex review of this fix,
+  O1: they gave twice the true `kappa` at `h2 = 0.5`). A two-identical-marker reproducer
   gives 0.30 (was 0.51) for a true 0.30. Mimic `kappa` values change in general; non-mimic output is unchanged.
   `$calibration` reports `kappa_terms` (`r_within`, `gen_term`, `scale_term`). Shortcut: `kappa` is 0 when the residual
   share is below `2 sqrt(2 / n) / T`, a heuristic guard (`kappa_terms` are still reported). Limit: for

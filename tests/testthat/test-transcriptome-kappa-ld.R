@@ -81,3 +81,25 @@ test_that("the O2 reproducer (identical markers, true kappa 0.30) recovers kappa
                unname(min(max((kt["r_within"] - kt["gen_term"]) / kt["scale_term"], 0), 1)),
                tolerance = 1e-10)
 })
+
+test_that("genes with no realized genetic score are scaled by their realized variance (Codex O1)", {
+  # The generator sets G = 0 when a gene has h2 > 0 but no usable cis/trans score, and
+  # the mimic rescale then makes the residual the whole expression, so the expression
+  # correlation is kappa, not kappa (1 - h2). Exact within-module correlation 0.30.
+  T_genes <- 10L; n <- 100L; h2 <- 0.5; kap <- 0.3
+  set.seed(11)
+  M <- scale(matrix(stats::rnorm(n * (T_genes + 1L)), n, T_genes + 1L), scale = FALSE)
+  U <- sqrt(n - 1) * qr.Q(qr(M))                    # orthogonal, unit-variance columns
+  Es <- t(sqrt(kap) * U[, 1] + sqrt(1 - kap) * U[, -1])
+  G0 <- matrix(0, T_genes, n)
+  fit <- simplePHENOTYPES:::.tx_kappa_fit(Es, 1L, h2 = rep(h2, T_genes),
+                                          Gpre = G0, module = rep(1L, T_genes))
+  expect_equal(fit$r_within, kap, tolerance = 1e-10)
+  expect_equal(fit$scale_term, 1, tolerance = 1e-10)
+  expect_equal(fit$kappa, kap, tolerance = 1e-10)   # was 0.60 (scale_term 0.5)
+  # h2 = 1 with G = 0: no variance at all; terms stay finite and kappa is 0
+  fit1 <- simplePHENOTYPES:::.tx_kappa_fit(Es, 1L, h2 = rep(1, T_genes),
+                                           Gpre = G0, module = rep(1L, T_genes))
+  expect_true(is.finite(fit1$scale_term))
+  expect_equal(fit1$kappa, 0)
+})
