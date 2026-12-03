@@ -24,7 +24,10 @@
 #' RNG state is restored on exit.
 #'
 #' The populations must share one marker map and the allele coded `+1` (see
-#' [cross()] on allele orientation).
+#' [cross()] on allele orientation). "Share" means equal within a relative
+#' tolerance of 1e-8; every row is then executed on the first mother's map, so
+#' for maps that differ only inside that tolerance the batch can differ from
+#' row-by-row calls (the equivalence below is exact for identical maps).
 #'
 #' All rows are executed in one pass through the Rust core: the meioses of the
 #' rows are drawn one row after the other (so the random stream, and every
@@ -236,6 +239,7 @@ mate <- function(plan, ..., seed = NULL, prefix = NULL, interference = NULL) {
   }
   cis <- res$cis
   trans <- res$trans
+  res$cis <- res$trans <- NULL   # no second reference: dimnames<- works in place
   dimnames(cis) <- dimnames(trans) <- list(ref_map$snp, ids)
   ped <- .pedigree_relabel(do.call(.pedigree_union, peds), keys, ids)
   out <- .new_population(ref_map, cis, trans, ids,

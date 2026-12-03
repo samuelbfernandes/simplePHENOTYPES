@@ -15,7 +15,9 @@ sample_parents(ocs, pop, n, seed = NULL, method = c("allocate", "multinomial"))
 
 \item{seed}{optional RNG seed: one non-negative whole number. It orders the
 slots (\code{"allocate"}) or drives the draws (\code{"multinomial"}); the caller's RNG
-state is restored on exit.}
+state is restored on exit. The one exception is the Box-Muller normal
+generator (\code{RNGkind(normal.kind = "Box-Muller")}), whose cached second normal
+\code{set.seed()} discards and \code{.Random.seed} cannot restore (an R limitation).}
 
 \item{method}{\code{"allocate"} (default, largest-remainder allocation) or
 \code{"multinomial"} (independent weighted draws with replacement).}
@@ -33,6 +35,12 @@ slot, in slot (draw) order: \code{slot} (1..\code{n}, the position in the return
 disambiguated), \code{index} (its position in \code{pop}) and \code{name} (the unique id the
 slot has in the returned \code{Population}). It is the same for both methods and is
 dropped by operations that rebuild the \code{Population} (\code{c()}, subsetting).
+When \code{ocs} was computed on a \code{phenotype_sim}, the parents also carry its
+trait, exactly as the individuals returned by \code{\link[=select_ind]{select_ind()}} do (see
+\code{\link[=population_trait]{population_trait()}}), so the next \code{\link[=simulate_phenotype]{simulate_phenotype()}} stage on their
+progeny reuses it (\code{refit = FALSE}) instead of fitting a new one. (Not with
+\code{vary_qtn = TRUE} and \code{rep > 1}: the trait is the first replication's
+architecture, so the parents then carry none.)
 }
 \description{
 Turns continuous \code{\link[=optimum_contribution]{optimum_contribution()}} contributions into a concrete set of
@@ -55,7 +63,8 @@ individuals with the largest fractional parts of \eqn{n c_i} (largest-remainder
 rule; ties are broken by the larger contribution and then at random with
 \code{seed}), so every count is within one slot of \eqn{n c_i}. The counts are
 deterministic except for such exact ties. The order of the slots is shuffled
-(with \code{seed}), so repeated copies of a parent are not adjacent.
+(with \code{seed}), so the positions of the copies of a parent are random (copies
+may still be adjacent by chance).
 
 \code{method = "multinomial"} is the former behaviour: \code{n} independent draws with
 replacement, weighted by the contributions. Its expected number of slots is

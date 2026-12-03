@@ -19,6 +19,56 @@
   `n_factors > 1` the input's within-module correlation still comes from the spiked inversion, which strong cis/trans LD
   can bias (identical markers, `n_factors = 2`, `cis_fraction = 0.8`: `kappa` 1 for a true 0.30).
 
+## Fixes from the OCS theory review (November 2026)
+
+* `optimum_contribution(target_coancestry =, max_coancestry =)`: the penalty search now runs relative to
+  the problem's scale (merit spread over the mean coancestry diagonal) with a relative stopping rule, so a
+  target is met when the needed penalty is far below 1 (e.g. a large `G` with a small merit), where it
+  used to stop at an absolute resolution and return a higher coancestry and lower merit without a warning.
+* `optimum_contribution()`: the positive semi-definite check on `G` is relative to `G`'s own scale, so a
+  small indefinite `G` (e.g. `1e-9 * matrix(c(1, 2, 2, 1), 2)`) is rejected instead of giving a false
+  convergence.
+* `sample_parents()`: the documentation no longer says copies of a parent are never adjacent; the slot
+  order is random and copies can fall next to each other.
+* `optimum_contribution()`: `G` is checked for symmetry relative to its own scale; a `target_coancestry`
+  that falls in a jump of coancestry versus penalty (tied merits) is met by blending the two tied optima;
+  an explicit `lambda` above 1e100 no longer overflows; a slack `max_coancestry` at extreme scale reports
+  `lambda = 0` instead of `NaN`; and the convergence gap is evaluated at the returned point, so an exact
+  optimum reached on the last iteration is no longer reported as not converged.
+* `optimum_contribution()`: an explicit `lambda` above 1e100 now scales `tol` with the objective, so the solve no
+  longer stops early at a wrong optimum; and with tied best merits, a `target_coancestry` above the merit-only
+  solution's is met (without a warning) whenever the tied-merit set can reach it.
+* `mate()` documentation: maps equal within the 1e-8 tolerance run on the first mother's map, so a batch
+  can differ from row-by-row calls only for maps that differ inside that tolerance.
+
+## Performance and memory for breedingDesigner (SPEC-0035 quick wins)
+
+* `dosages(x, loci = )` builds only the requested rows (`cis[idx, ] + trans[idx, ] - 1L`).
+  `additive_value()`, `genotypic_value()`, `gxe_value()` and `phenotype_value()` use it, so none of them
+  builds the full markers x individuals matrix, and `phenotype_value(gxe = )` reads the causal rows once
+  instead of twice. Values are identical to before; at 10,000 x 14,000 with 1,400 causal loci
+  `phenotype_value(gxe = )` takes 0.14 s instead of 0.88 s.
+* `double_haploid(parent, n)` accepts a `Population` of many individuals and makes `n` doubled haploids
+  from each in one call through the batched Rust path of `mate()`, into one output (no per-parent R loop,
+  no `c()` pooling). Genotypes, pedigree keys and the random stream are identical to looping single
+  parents under one seed; only the ids (`dh_1`, `dh_2`, ... over all progeny) and `origin` differ. The
+  batched path no longer holds a second copy of the progeny matrices while naming them. 100 parents x 100
+  doubled haploids on 14,000 loci: 1.37 s -> 0.97 s (release build), with less transient memory. A
+  single-individual `parent` behaves as before.
+* `sample_parents()` passes the trait of the phenotype the `optimum_contribution()` merit was ranked on to
+  the parents, as `select_ind()` does for its selected individuals (DECISION-048), so in ph -> OCS ->
+  `sample_parents()` -> DH -> ph2 the next `simulate_phenotype()` stage reuses the trait (`refit = FALSE`)
+  instead of fitting a new one and a new residual variance. An `ocs` object from a phenotype carries
+  the trait (but not when the merit is from replication > 1 of a `vary_qtn = TRUE` simulation, whose
+  architecture differs from the stored first replication's: the parents then carry none), whatever its
+  `merit` (a numeric merit included, as `select_ind()` does); one built on a `Population` leaves the
+  population's trait as it was.
+* Founder pedigree keys (`as_population()`, `population_from_haplotypes()`) are hashed column by column in
+  the Rust core instead of through per-founder strand strings. The keys are byte-for-byte the same as
+  before (same canonical text, same FNV-1a-128), so saved populations, pedigrees and every consumer of a
+  key are unaffected; the 14,000-marker keys take 0.18 s for 2,000 individuals (0.56 s before) and 0.90 s
+  for 10,000 (2.58 s before). A strand with values outside 0..9 keeps the generic path.
+
 ## Compiled-BLAS REML RR-BLUP
 
 * New `fit_rrblup(y, Z, X = NULL)`: REML ridge-regression BLUP of marker effects, a one-for-one replacement
