@@ -531,6 +531,20 @@ Source: BD `docs/BREEDING_METHODS_CATALOG.md` ("Engine:" notes).
   `phenotype_value(gxe =, env =, var_env =)` exist (DECISION-049); BD needs the
   variance-partition layer so a G×E trait can be declared like the other layers (Bančič
   Program 4, BD SPEC-0005 §5C). Theory item: needs `docs/THEORY_REVIEW.md` sign-off.
+- [ ] **Observed-scale (categorical) reference phenotypes for a threshold trait** (BD request
+  2026-12-02; BD SPEC-0044 R6, BD `TODO.md` "Criteria on carried stages").
+  - **Problem.** BD phenotypes a genomic-selection reference population with
+    `phenotype_value(x, qtn, effect, d, var_e)` on the candidates' frozen effects. That returns a
+    continuous value, the liability for a threshold trait. The candidates' records are categorical
+    (`liability_threshold()`).
+  - **BD today.** It refuses a `train` input on a stage whose trait 1 has a threshold.
+  - **BD needs.** A way to score a new population on the observed scale with a stored trait's
+    thresholds. For example, a `threshold =` argument on `phenotype_value()`, or applying the
+    `threshold` that `population_trait()` reports. BD must not re-derive the cut-points itself
+    (BD ADR-0004).
+  - **Theory item.** The cut-points are defined on the base population's liability scale, so the
+    reference population must be thresholded on the same scale. Needs `docs/THEORY_REVIEW.md`
+    sign-off.
 
 ---
 
