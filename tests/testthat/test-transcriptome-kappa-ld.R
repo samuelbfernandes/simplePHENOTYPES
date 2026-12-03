@@ -103,3 +103,21 @@ test_that("genes with no realized genetic score are scaled by their realized var
   expect_true(is.finite(fit1$scale_term))
   expect_equal(fit1$kappa, 0)
 })
+
+test_that("mixed modules and non-h2 genetic variance are scaled per gene (Codex round 2)", {
+  n <- 100L
+  set.seed(12)
+  M <- scale(matrix(stats::rnorm(n * 2L), n, 2L), scale = FALSE)
+  U <- sqrt(n - 1) * qr.Q(qr(M))                    # two orthogonal unit-variance scores
+  # four genes, h2 = 0.5: genes 1-2 have G = 0, genes 3-4 Var(G) = 0.5 with cor 0.6.
+  # B = 2 * 0.3 / (4 * 3) = 0.05; A = ((2 + 2 sqrt(0.5))^2 - 3) / 12 (old: 0.5 and 0.5)
+  G <- rbind(0, 0, sqrt(0.5) * U[, 1], sqrt(0.5) * (0.6 * U[, 1] + 0.8 * U[, 2]))
+  tt <- simplePHENOTYPES:::.tx_within_terms(G, rep(0.5, 4), rep(1L, 4), 1L)
+  expect_equal(tt$gen, 0.05, tolerance = 1e-10)
+  expect_equal(tt$scale, ((2 + 2 * sqrt(0.5))^2 - 3) / 12, tolerance = 1e-10)
+  # two genes, h2 = 0.5, Var(G) = 0.125, cor 0.6: total var 0.625, B = 0.075 / 0.625
+  G2 <- rbind(sqrt(0.125) * U[, 1], sqrt(0.125) * (0.6 * U[, 1] + 0.8 * U[, 2]))
+  t2 <- simplePHENOTYPES:::.tx_within_terms(G2, rep(0.5, 2), rep(1L, 2), 1L)
+  expect_equal(t2$gen, 0.12, tolerance = 1e-10)
+  expect_equal(t2$scale, 0.8, tolerance = 1e-10)
+})

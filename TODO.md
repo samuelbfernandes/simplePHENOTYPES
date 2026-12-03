@@ -13,7 +13,8 @@
       `Var(genetic_expression) = 0`, no warning; `epistasis` 0.49 or 0.51 gives 0.6. Fix: explicit handling or a rejection.
 - [ ] **Codex defect O2 (pre-existing, found 2026-12-01): LD-dependent bias in mimic co-expression calibration.**
       Partly fixed 2026-12-02 on `mac/covariance-kappa` (PR #42; Codex review 2026-12-03 BLOCK O1 zero-genetic genes
-      on the wrong scale, O2 NEWS overclaimed an unchanged RNG stream under Box-Muller; both fixed): for `n_factors = 1` the genetic term is the within-module covariance the
+      on the wrong scale, O2 NEWS overclaimed an unchanged RNG stream under Box-Muller; both fixed; round 2 AGREE,
+      `dev/.audit/transcripts/review-20261203-pr42-r{1,2}.md` in the main checkout, untracked): for `n_factors = 1` the genetic term is the within-module covariance the
       generator realizes (`.tx_kappa_fit()`, pass 1 of the generator), not the no-LD closed form. Identical-marker
       reproducer (true 0.30): 0.51 -> 0.30. Downward counterexample (cor(c, t) = -0.5, cor(c, c) = 0.25, h2 = 0.5,
       omega = 0.2): closed form 0.25 -> 0.30 (`tests/testthat/test-transcriptome-kappa-ld.R`). Open: a standard error for
