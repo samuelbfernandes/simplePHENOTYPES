@@ -89,9 +89,16 @@ individual effects: \strong{loadings and their signs are not retained} (every
 generated gene loads +1 on one factor, so anti-correlated blocks of the input
 are regenerated as positively co-expressed) and only \code{n_factors} and \code{kappa}
 summarize the input's co-expression. \code{kappa} is the mean within-module
-correlation of the input after subtracting the genetic trans share implied by
-the GREML \code{h2} and \code{cis_fraction} (a spiked-covariance estimator, see
-\code{.tx_estimate_kappa()}); pure noise gives \code{kappa} near 0. The per-gene GREML
+correlation of the input after subtracting the genetic share implied by the
+GREML \code{h2}, the \code{cis_fraction}, and the cis/trans covariance the generator
+realizes (a spiked-covariance estimator, see \code{.tx_kappa_fit()}); pure noise
+gives \code{kappa} near 0. For one module (\code{n_factors = 1}), subtracting the realized
+covariance corrects the bias from linked cis and trans genetic scores (a two-identical-marker reproducer
+gives 0.30 for a true 0.30; the earlier no-LD closed form gave 0.51). The terms
+are in \verb{$calibration$kappa_terms}. \strong{Limit:} for \code{n_factors > 1} the input's
+within-module correlation comes from a spiked-covariance inversion, which strong
+cis/trans LD can bias (identical markers with \code{n_factors = 2} and
+\code{cis_fraction = 0.8} gave \code{kappa} 1 for a true 0.30). The per-gene GREML
 values are a \emph{distribution}-level calibration: for sparse eQTL architectures
 they do not match the truth gene by gene (per-gene sd about 0.1 at n = 280),
 and a warning is issued below 100 individuals. The estimates are returned in

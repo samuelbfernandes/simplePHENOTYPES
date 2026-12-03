@@ -160,9 +160,16 @@
 #'   generated gene loads +1 on one factor, so anti-correlated blocks of the input
 #'   are regenerated as positively co-expressed) and only `n_factors` and `kappa`
 #'   summarize the input's co-expression. `kappa` is the mean within-module
-#'   correlation of the input after subtracting the genetic trans share implied by
-#'   the GREML `h2` and `cis_fraction` (a spiked-covariance estimator, see
-#'   `.tx_estimate_kappa()`); pure noise gives `kappa` near 0. The per-gene GREML
+#'   correlation of the input after subtracting the genetic share implied by the
+#'   GREML `h2`, the `cis_fraction`, and the cis/trans covariance the generator
+#'   realizes (a spiked-covariance estimator, see `.tx_kappa_fit()`); pure noise
+#'   gives `kappa` near 0. For one module (`n_factors = 1`), subtracting the realized
+#'   covariance corrects the bias from linked cis and trans genetic scores (a two-identical-marker reproducer
+#'   gives 0.30 for a true 0.30; the earlier no-LD closed form gave 0.51). The terms
+#'   are in `$calibration$kappa_terms`. **Limit:** for `n_factors > 1` the input's
+#'   within-module correlation comes from a spiked-covariance inversion, which strong
+#'   cis/trans LD can bias (identical markers with `n_factors = 2` and
+#'   `cis_fraction = 0.8` gave `kappa` 1 for a true 0.30). The per-gene GREML
 #'   values are a *distribution*-level calibration: for sparse eQTL architectures
 #'   they do not match the truth gene by gene (per-gene sd about 0.1 at n = 280),
 #'   and a warning is issued below 100 individuals. The estimates are returned in
@@ -387,14 +394,8 @@ simulate_transcriptome <- function(geno = NULL, n_genes = 1000,
     as.integer(n_factors)
   }
 
-  # In mimic mode, the co-expression strength kappa is estimated against the FINAL
-  # factor count Q (so a user-supplied n_factors stays consistent with kappa).
-  if (!is.null(mim)) {
-    # per-gene expected cis fraction; "beta" has mean 0.25 (drawn RNG-free here)
-    om_assumed <- if (identical(cis_fraction, "beta")) rep(0.25, T_genes) else
-      .tx_pergene(cis_fraction, T_genes, "cis_fraction", lo = 0, hi = 1, beta = c(2, 6))
-    kappa <- .tx_estimate_kappa(mim$Es, Q, h2 = mim$h2, omega = om_assumed)
-  }
+  # In mimic mode kappa is estimated inside run(), once the realized genetic scores
+  # exist, against the FINAL factor count Q (so a user n_factors stays consistent).
 
   # Per-gene location/scale to reproduce a mimicked matrix's moments; identity
   # (0, 1) otherwise. Applied as a final affine to expression and genetic, and
@@ -496,7 +497,26 @@ simulate_transcriptome <- function(geno = NULL, n_genes = 1000,
       list(std = (v - mean(v)) / s, sd = s)
     }
 
-    for (g in seq_len(T_genes)) {
+    # Mimic only: kappa's genetic term is the within-module covariance of the genetic
+    # scores this run REALIZES (cis/trans LD is a property of the draws). Pass 1 draws
+    # the genetic scores alone (the residual draw is still consumed, so the RNG stream
+    # matches), kappa is solved from them, and the RNG is rewound so pass 2 redraws the
+    # same genetic scores and adds the residual. Steps 1..T_genes are pass 1.
+    n_pass <- if (is.null(mim)) 1L else 2L
+    # drop any cached Box-Muller normal (not part of .Random.seed), so both passes start alike
+    if (n_pass == 2L) RNGkind(normal.kind = RNGkind()[2L])
+    rng0 <- if (n_pass == 2L) .Random.seed_safe() else NULL
+    G_pre <- if (n_pass == 2L) matrix(0, T_genes, n_ind) else NULL
+    kfit <- NULL
+    for (step in seq_len(n_pass * T_genes)) {
+      g <- (step - 1L) %% T_genes + 1L
+      pass1 <- n_pass == 2L && step <= T_genes
+      if (n_pass == 2L && step == T_genes + 1L) {     # pass 2 starts
+        kfit <- .tx_kappa_fit(mim$Es, Q, h2 = h2_g, Gpre = G_pre, module = module)
+        kappa <- kfit$kappa
+        .restore_seed(rng0)
+        RNGkind(normal.kind = RNGkind()[2L])
+      }
       # cis markers: same chromosome, within the window of the TSS, MAF >= 0.05.
       # Only drawn when they can contribute (h2 > 0 and a positive cis fraction).
       cg <- rep(0, n_ind); beta <- numeric(0); cis_idx <- integer(0); sd_c <- 0
@@ -578,6 +598,11 @@ simulate_transcriptome <- function(geno = NULL, n_genes = 1000,
         rep(0, n_ind)                                   # no usable genetic variance
       }
 
+      if (pass1) {                                    # pass 1: keep G, skip the residual
+        G_pre[g, ] <- Gg
+        stats::rnorm(n_ind)                           # the draw pass 2 makes for eps
+        next
+      }
       # residual: shared non-genetic module factor (co-expression) + gene noise,
       # drawn INDEPENDENTLY of the genetic component so the shared-module structure
       # (and kappa) is preserved -- genes in a module co-express through u_q. G and
@@ -702,13 +727,15 @@ simulate_transcriptome <- function(geno = NULL, n_genes = 1000,
          v_cis = v_cis, v_trans = v_trans, v_cov = v_cov,
          v_epi = v_epi, cis_epi_cov = cis_epi_cov, trans_epi_cov = trans_epi_cov,
          marker_mean = marker_mean, scl_used = scl_used,
-         coords = coords, h2_g = h2_g, omega_g = omega_g, epi_g = epi_g)
+         coords = coords, h2_g = h2_g, omega_g = omega_g, epi_g = epi_g,
+         kappa = kappa, kappa_fit = kfit)
   }
 
   out <- if (is.null(seed)) run() else {
     old <- .Random.seed_safe(); set.seed(seed); on.exit(.restore_seed(old))
     run()
   }
+  kappa <- out$kappa
 
   coords <- out$coords
   genes <- data.frame(
@@ -742,6 +769,7 @@ simulate_transcriptome <- function(geno = NULL, n_genes = 1000,
         gr_cov = out$gr_cov, stringsAsFactors = FALSE),
       calibration = if (is.null(mim)) NULL else list(
         source = "mimic", n_factors = Q, kappa = kappa,
+        kappa_terms = unlist(out$kappa_fit[c("r_within", "gen_term", "scale_term")]),
         h2 = data.frame(gene_id = coords$gene_id, h2_greml = mim$h2,
                         mean = mim$mu, var = mim$V, stringsAsFactors = FALSE)),
       profile = profile, seed = seed,
