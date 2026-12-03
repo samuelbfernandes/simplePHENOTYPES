@@ -411,10 +411,43 @@ test_that("a user n_factors override keeps kappa consistent with that Q", {
   Es <- t(apply(Euser, 1L, function(r) {
     s <- stats::sd(r); if (s > 0) (r - mean(r)) / s else r * 0
   }))
-  expect_equal(m$reference$kappa,
-               simplePHENOTYPES:::.tx_estimate_kappa(
-                 Es, 1L, h2 = m$calibration$h2$h2_greml, omega = 0.25))
+  # r_w is the observed within-module correlation at the FINAL Q = 1; the genetic term
+  # is realized by the generator (see test-transcriptome-kappa-ld.R)
+  fit <- simplePHENOTYPES:::.tx_kappa_fit(Es, 1L, h2 = m$calibration$h2$h2_greml)
+  expect_equal(unname(m$calibration$kappa_terms[["r_within"]]), fit$r_within)
   expect_equal(m$calibration$kappa, m$reference$kappa)   # calibration reports the pair used
+})
+
+test_that(".tx_estimate_kappa uses the per-gene trans term mean(sqrt(h2 (1 - omega)))^2", {
+  # one module of 40 genes, within-module correlation ~0.34 (unclamped range)
+  set.seed(21)
+  f  <- matrix(rnorm(120), 40, 120, byrow = TRUE)
+  Es <- sqrt(0.34) * f + sqrt(0.66) * matrix(rnorm(40 * 120), 40, 120)
+  om <- rep(0:1, 20)                       # documented example: h2 = 0.5
+  k_gene <- simplePHENOTYPES:::.tx_estimate_kappa(Es, 1L, h2 = 0.5, omega = om)
+  k_mean <- simplePHENOTYPES:::.tx_estimate_kappa(Es, 1L, h2 = 0.5, omega = mean(om))
+  expect_gt(k_mean, 0); expect_lt(k_gene, 1)             # neither clamped
+  # per-gene term 0.125 vs mean-omega term 0.25; non-genetic scale mean(sqrt(1 - h2))^2 = 0.5
+  expect_equal(k_gene - k_mean, (0.25 - 0.125) / 0.5)
+})
+
+test_that("mimic mode reports the within-module terms behind kappa", {
+  base <- simulate_transcriptome(G, n_genes = 40, seed = 1)
+  set.seed(11)
+  Euser <- base$expression * runif(40, 0.5, 2) + rnorm(40)
+  cf <- rep(c(0.1, 0.7), 20)
+  m <- simulate_transcriptome(G, mimic = Euser, cis_fraction = cf, seed = 2)
+  Es <- t(apply(Euser, 1L, function(r) {
+    s <- stats::sd(r); if (s > 0) (r - mean(r)) / s else r * 0
+  }))
+  kt <- m$calibration$kappa_terms
+  expect_equal(unname(kt[["r_within"]]),
+               simplePHENOTYPES:::.tx_kappa_fit(Es, m$reference$n_factors,
+                 h2 = m$calibration$h2$h2_greml)$r_within)
+  expect_true(all(is.finite(kt)) && kt[["scale_term"]] > 0)
+  expect_equal(unname(m$reference$kappa),
+               unname(min(max((kt[["r_within"]] - kt[["gen_term"]]) / kt[["scale_term"]], 0), 1)),
+               tolerance = 1e-10)
 })
 
 test_that("a genotype-free transcriptome is non-genetic but still co-expresses", {

@@ -20,7 +20,37 @@
         comparison with the old PLINK prep (`setup/compare_genotype_prep.R`).
 ## Open from the fit_rrblup() Codex review (2026-11-30, not part of SPEC-0035)
 
-- [ ] `.tx_estimate_kappa()` (R/transcriptome_mimic.R) applies the genetic trans correction with the *mean* cis fraction,
+- [ ] **Export staging limits (review 2026-12-01, `R/io_write.R` `.stage_dir()`; documented, not fixed).**
+      Staged export refuses group- and world-writable destination directories, and removes its chmod by path. Still open:
+      (a) ACL grants on the destination can allow stage replacement; the mode bits do not show them.
+      (b) writable ancestor directories can redirect a write (`shared` 0777 over `out` 0755 accepts `out`).
+      (c) umask 0100 or 0400 passes the write-only check; the stage can be unsearchable or unreadable, and a backup can stay.
+      Fix (c) by checking read, write and execute on the stage. Fix (a) and (b) by checking ACLs and ancestors, or by
+      staging only in directories the user controls.
+- [ ] **Codex defect O1 (pre-existing, found 2026-12-01): epistasis cancellation silently drops genetic variance.**
+      `simulate_transcriptome()` (R/transcriptome_simulate.R:572–578) replaces the genetic component with zero when
+      `sd(G0) <= 1e-9`, with no fallback or warning. Repro: two collinear markers, `epistasis = 0.5`, `h2 = 0.6`:
+      `Var(genetic_expression) = 0`, no warning; `epistasis` 0.49 or 0.51 gives 0.6. Fix: explicit handling or a rejection.
+- [ ] **Codex defect O2 (pre-existing, found 2026-12-01): LD-dependent bias in mimic co-expression calibration.**
+      Partly fixed 2026-12-02 on `mac/covariance-kappa` (PR #42; Codex review 2026-12-03 BLOCK O1 zero-genetic genes
+      on the wrong scale, O2 NEWS overclaimed an unchanged RNG stream under Box-Muller; both fixed; round 2 AGREE,
+      `dev/.audit/transcripts/review-20261203-pr42-r{1,2}.md` in the main checkout, untracked): for `n_factors = 1` the genetic term is the within-module covariance the
+      generator realizes (`.tx_kappa_fit()`, pass 1 of the generator), not the no-LD closed form. Identical-marker
+      reproducer (true 0.30): 0.51 -> 0.30. Downward counterexample (cor(c, t) = -0.5, cor(c, c) = 0.25, h2 = 0.5,
+      omega = 0.2): closed form 0.25 -> 0.30 (`tests/testthat/test-transcriptome-kappa-ld.R`). Open: a standard error for
+      `kappa`; when the residual share is below `2 sqrt(2/n)/T` (heuristic guard), `kappa` is set to 0. For `n_factors > 1` the
+      input's `r_w` uses the spiked inversion, which strong cis/trans LD can bias (open; the Q = 1 path is membership-free).
+      Review record:
+      `dev/.audit/transcripts/review-20261201-172648.md` (untracked in git).
+
+- [x] **Done 2026-12-01 (3e861e2): per-gene `omega` passed and used. Reviews: the in-session Codex review of 3e861e2
+      (2026-12-01) returned THEORY FAIL (BLOCK) on two pre-existing defects, not on the per-gene change (O1: epistasis cancellation
+      zeroes genetic variance silently; O2: the kappa formula ignores cis/trans LD normalisation; both logged on
+      `mac/todo-open-items-9ab5c7`); the second-model review of the diff returned PASS (reported by the TODO-list session,
+      not re-run here). Caveats: the estimator is an approximation, and the `"beta"` path plugs in the expected omega (0.25).
+      Test gap: the caller test ("mimic mode passes per-gene cis_fraction") does not catch a regression to the old scalar
+      `mean(omega)` call (it passed on the pre-fix code); only the estimator test does.**
+      `.tx_estimate_kappa()` (R/transcriptome_mimic.R) applied the genetic trans correction with the *mean* cis fraction,
       `mean(sqrt(h2 (1 - mean(omega))))^2`, where its own documentation has the per-gene
       `mean(sqrt(h2 (1 - omega)))^2`; the caller averages `cis_fraction` before passing it. Example: `h2 = 0.5`,
       `omega = rep(0:1, 20)` subtracts 0.25 instead of 0.125 (kappa 0.182 vs 0.432). Needs a decision (pass per-gene

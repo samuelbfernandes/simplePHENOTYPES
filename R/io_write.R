@@ -719,20 +719,49 @@ write_qtn_table <- function(sim, file, rep = 1L, file_type = c("text", "json"),
 #' @keywords internal
 #' @noRd
 .stage_dir <- function(dir, fn, forbidden = character(0)) {
+  taken <- .path_key(forbidden)
+  # a group- or other-writable directory lets another user swap the stage for a
+  # symlink (path-based access, no sticky bit to stop it), so it is refused.
+  # shortcut: only the destination's own mode bits are checked, not its ACLs or
+  # ancestor directories, and a restrictive umask can leave a stage without
+  # read or execute access; upgrade: check ACLs and ancestors, and require
+  # read, write and execute on the stage (see TODO.md, export staging limits)
+  if (.Platform$OS.type != "windows" &&
+      bitwAnd(as.integer(unclass(file.mode(dir))), 18L) != 0L) {
+    stop(fn, "(): refusing to stage in a group- or world-writable directory ",
+         sQuote(dir), "; choose a destination in a directory only you can write.",
+         call. = FALSE)
+  }
   for (i in seq_len(20L)) {
     stage <- file.path(dir, paste0(".", .random_token(), ".stage"))
-    if (stage %in% forbidden) next          # a requested output has this name
+    if (.path_key(stage) %in% taken) next   # a requested output, on any spelling
     if (file.exists(stage) || !is.na(Sys.readlink(stage)) &&
         nzchar(Sys.readlink(stage))) next
     # owner-only (0700): the staged content is private until it is committed
+    # mkdir sets 0700 (umask can only remove bits). No chmod by path: it would
+    # follow a symlink swapped in after the create and change an unrelated dir.
     if (isTRUE(suppressWarnings(dir.create(stage, showWarnings = FALSE,
                                            mode = "0700")))) {
-      Sys.chmod(stage, "0700", use_umask = FALSE)
+      # a restrictive umask (0200 gives 0500) can leave no owner write bit
+      if (file.access(stage, 2L) != 0L) {
+        unlink(stage, recursive = TRUE)
+        stop(fn, "(): the umask leaves no owner write permission on the staging ",
+             "directory in ", sQuote(dir), ".", call. = FALSE)
+      }
       return(stage)
     }
   }
   stop(fn, "(): could not create a staging directory in ", sQuote(dir),
        " after 20 attempts.", call. = FALSE)
+}
+
+#' Identity of a path for name collisions: canonical parent, case-folded name
+#' (a case-insensitive file system treats `.TOK.stage` and `.tok.stage` alike)
+#' @keywords internal
+#' @noRd
+.path_key <- function(p) {
+  paste(normalizePath(dirname(p), winslash = "/", mustWork = FALSE),
+        tolower(basename(p)), sep = "/")
 }
 
 #' Remove stage directories (and everything in them), warning about leftovers

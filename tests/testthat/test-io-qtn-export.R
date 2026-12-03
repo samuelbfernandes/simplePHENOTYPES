@@ -1477,6 +1477,17 @@ test_that("round-12 review: the stage is owner-only, avoids requested names, and
     .random_token = local({ n <- 0L; function() { n <<- n + 1L; if (n == 1L) "TOK" else "OK" } }),
     .package = "simplePHENOTYPES")
   expect_identical(readLines(dest2), "NEW")
+  # a requested output differing only in case from the candidate stage name is
+  # skipped (the exact-string comparison of the old code would not catch it)
+  seen <- character()
+  testthat::with_mocked_bindings(
+    simplePHENOTYPES:::.staged_write(c(x = file.path(d, ".TOK.stage")), "probe", function(tmp) {
+      seen <<- basename(dirname(tmp[[1]])); writeLines("LOWER", tmp[[1]])
+    }),
+    .random_token = local({ n <- 0L; function() { n <<- n + 1L; if (n == 1L) "tok" else "OK" } }),
+    .package = "simplePHENOTYPES")
+  expect_identical(seen, ".OK.stage")
+  expect_identical(readLines(file.path(d, ".TOK.stage")), "LOWER")
   # the plain one-file call rejects an over-long leaf with the package message
   long <- file.path(d, paste0(strrep("z", 252), ".txt"))
   expect_error(write_phenotypes(sim, long), "longer than 255 bytes")

@@ -142,33 +142,98 @@
 #'
 #' Estimates the generator's residual module fraction `kappa` from standardized
 #' expression `Es` (genes x individuals) WITHOUT double counting genetic trans
-#' structure and without turning pure noise into structure:
+#' structure and without turning pure noise into structure.
 #'
-#' 1. the leading `Q` eigenvalues `lambda_i` of the gene-gene correlation matrix
-#'    are inverted through the Baik-Ben Arous-Peche spiked-model relation
-#'    `lambda = ell (1 + y / (ell - 1))`, `y = T / n`, to population spike sizes
+#' 1. `r_w`, the mean within-module correlation of the OBSERVED expression. For
+#'    `Q = 1` it is the mean correlation over all gene pairs (no module membership
+#'    is needed). For `Q > 1` the input's module membership is unknown, so the
+#'    leading `Q` eigenvalues `lambda_i` of the gene-gene correlation matrix are
+#'    inverted through the Baik-Ben Arous-Peche spiked-model relation
+#'    `lambda = ell (1 + y / (ell - 1))`, `y = T / n`, to spike sizes
 #'    `s_i = ell_i - 1`; eigenvalues at or below the Marchenko-Pastur edge
-#'    `(1 + sqrt(y))^2` are noise and contribute 0;
-#' 2. with `Q` equal-loading modules the spikes sum to `r_w (T - Q)`, so
-#'    `r_w = sum(s_i) / (T - Q)` is the mean within-module correlation of the
-#'    OBSERVED expression;
-#' 3. the generator's within-module correlation is
-#'    `kappa * mean(sqrt(1 - h2))^2 + mean(sqrt(h2 (1 - omega)))^2` (non-genetic
-#'    shared module factor + the shared genetic trans factor), so
-#'    `kappa = (r_w - mean(sqrt(h2 (1 - omega)))^2) / mean(sqrt(1 - h2))^2`,
-#'    clamped to `[0, 1]`. `h2` are the per-gene GREML estimates and `omega` the
-#'    cis fraction assumed for the generated genes (their expected value).
+#'    `(1 + sqrt(y))^2` are noise and contribute 0; `r_w = sum(s_i) / (T - Q)`.
+#'    This assumes the leading spikes are the equal-size module factors, so for
+#'    `Q > 1` strong cis/trans LD in the input can bias `r_w`.
+#' 2. The generator's expression is `Y_g = G_g + R_g` (unit variance), with
+#'    `G_g = sqrt(h2_g) (sqrt(om_g) c_g + sqrt(1 - om_g) t_q) / sigma_g`,
+#'    `sigma_g^2 = 1 + 2 sqrt(om_g (1 - om_g)) rho_g`, `rho_g = Cov(c_g, t_q)`,
+#'    and `R_g = sqrt(1 - h2_g) (sqrt(kappa) m_q + sqrt(1 - kappa) e_g)`. Here `c_g`
+#'    is the cis score, `t_q` the trans score of module `q`, `m_q` the shared
+#'    residual module factor and `e_g` the gene noise, all unit variance. For genes
+#'    `g != h` in one module `q`:
+#'    `Cov(Y_g, Y_h) = Cov(G_g, G_h) + kappa sqrt((1 - h2_g)(1 - h2_h))` with
+#'    `Cov(G_g, G_h) = sqrt(h2_g h2_h) [sqrt(om_g om_h) gamma_gh + sqrt(om_g (1 - om_h)) rho_g
+#'    + sqrt((1 - om_g) om_h) rho_h + sqrt((1 - om_g)(1 - om_h))] / (sigma_g sigma_h)`,
+#'    where `gamma_gh = Cov(c_g, c_h)`.
+#' 3. Averaging over the in-module pairs with the weights that give `r_w`:
+#'    `r_w = kappa A + B`, with `A = sum_q sum_{g != h in q} sqrt((1 - h2_g)(1 - h2_h)) / (n_q (T - Q))`
+#'    and `B` the same sum over `Cov(G_g, G_h)`. So `kappa = (r_w - B) / A`, clamped
+#'    to `[0, 1]`.
 #'
-#' Assumptions: modules of about equal size, independent individuals, and that
-#' the leading `Q` spikes are the module factors. The formula is this package's
-#' own estimator (the spiked-model inversion is a standard random-matrix result;
-#' no page-level source is claimed). With `h2 = 0` (default) no genetic trans
-#' correction is applied.
+#' Unlinked reduction: with no cis/trans LD (`gamma = rho = 0`, so `sigma = 1`) and
+#' no cis-cis LD, `Cov(G_g, G_h) = sqrt(h2_g (1 - om_g) h2_h (1 - om_h))`. For
+#' homogeneous genes `B = mean(sqrt(h2 (1 - omega)))^2` and
+#' `A = mean(sqrt(1 - h2))^2`: the closed form, used when `Gpre` is `NULL`.
+#'
+#' In mimic mode `gamma` and `rho` are properties of the cis/trans draws, not of
+#' the per-gene targets, so `B` is computed from the genetic scores the generator
+#' REALIZES (`Gpre`, one row per gene, unit-scale and before the mimic rescale).
+#' Those are the sample analogue of `Cov(G_g, G_h)`, so `B` is the realized term.
+#'
+#' Heuristic guard (not a standard error): with `Gpre`, when the residual share `A`
+#' is below `2 sqrt(2 / n) / T`, the sampling noise of the realized term (the rule
+#' of thumb for independent noise, `sqrt(2 / n) / T`, doubled) is of the same order as `A`, so `kappa` is
+#' set to 0. The terms are still reported. Upgrade: a standard error for `kappa`.
+#'
+#' Assumptions: modules of about equal size (the spiked inversion), cross-module
+#' covariance is zero (the spiked model has no other structure), the per-gene `h2`
+#' are the generator's targets, and independent individuals. The formula is this
+#' package's own estimator (the spiked-model inversion is a standard random-matrix
+#' result; no page-level source is claimed).
 #' @keywords internal
 #' @noRd
-.tx_estimate_kappa <- function(Es, Q, h2 = 0, omega = 0.25) {
+.tx_kappa_fit <- function(Es, Q, h2 = 0, omega = 0.25, Gpre = NULL, module = NULL) {
   Tg <- nrow(Es); n <- ncol(Es)
-  if (Tg < 2L || n < 3L || Tg - Q <= 0) return(0)
+  none <- list(kappa = 0, r_within = 0, gen_term = 0, scale_term = 0)
+  if (Tg < 2L || n < 3L || Tg - Q <= 0) return(none)
+  if (is.null(module)) module <- rep(1L, Tg)    # one module (the Q = 1 case)
+  r_w <- if (Q == 1L) .tx_within_corr(Es, module, Q) else .tx_spectral_r(Es, Q)
+  h2 <- pmin(pmax(as.numeric(h2), 0), 1)
+  terms <- if (is.null(Gpre)) {
+    list(gen = mean(sqrt(h2 * (1 - as.numeric(omega))))^2, scale = mean(sqrt(1 - h2))^2)
+  } else {
+    .tx_within_terms(Gpre, h2, module, Q)
+  }
+  # shortcut: with a tiny residual share (h2 near 1) the realized genetic term is
+  # sampling noise and kappa is not identified, so kappa = 0 (it manufactured kappa = 1
+  # on a 5-gene noise input). Upgrade: a standard error for kappa.
+  # shortcut: with `Gpre` the realized term carries sampling noise about sqrt(2/n)/T,
+  # so a residual share A below 2 sqrt(2/n)/T is a heuristic guard: kappa = 0.
+  # Upgrade: a standard error for kappa.
+  floor_scale <- if (is.null(Gpre)) 1e-8 else 2 * sqrt(2 / n) / Tg
+  if (!is.finite(terms$scale) || terms$scale <= floor_scale)
+    return(list(kappa = 0, r_within = r_w, gen_term = terms$gen, scale_term = terms$scale))
+  kappa <- min(max((r_w - terms$gen) / terms$scale, 0), 1)
+  list(kappa = kappa, r_within = r_w, gen_term = terms$gen, scale_term = terms$scale)
+}
+
+#' Kappa only (see `.tx_kappa_fit()`)
+#' @noRd
+.tx_estimate_kappa <- function(Es, Q, h2 = 0, omega = 0.25, Gpre = NULL, module = NULL) {
+  .tx_kappa_fit(Es, Q, h2 = h2, omega = omega, Gpre = Gpre, module = module)$kappa
+}
+
+#' Within-module terms of the covariance-aware kappa estimator
+#'
+#' `B = sum_q sum_{g != h in q} Cov(G_g, G_h) / (n_q (T - Q))` and
+#' `A = sum_q sum_{g != h in q} sqrt((1 - h2_g)(1 - h2_h)) / (n_q (T - Q))`, from
+#' the realized genetic scores `Gpre` (T x n, one row per gene). Per-module sums give
+#' the pair sums without forming a T x T matrix: for module q with centred rows
+#' `G_g`, `sum_{g != h} C_gh = ||sum_g G_g||^2 / (n - 1) - sum_g Var(G_g)`.
+#' @keywords internal
+#' @noRd
+.tx_spectral_r <- function(Es, Q) {
+  Tg <- nrow(Es); n <- ncol(Es)
   C  <- crossprod(Es) / Tg                       # n x n; same nonzero spectrum
   ev <- sort(eigen(C, symmetric = TRUE, only.values = TRUE)$values,
              decreasing = TRUE)
@@ -182,13 +247,41 @@
     ell <- (b + sqrt(max(b^2 - 4 * l, 0))) / 2
     max(ell - 1, 0)
   }, numeric(1))
-  r_w <- sum(s) / (Tg - Q)
-  h2 <- pmin(pmax(as.numeric(h2), 0), 1)
-  om <- mean(as.numeric(omega))
-  gen_trans <- mean(sqrt(h2 * (1 - om)))^2
-  non_gen   <- mean(sqrt(1 - h2))^2
-  if (!is.finite(non_gen) || non_gen <= 1e-8) return(0)
-  min(max((r_w - gen_trans) / non_gen, 0), 1)
+  sum(s) / (Tg - Q)
+}
+
+# Q = 1: the within-module mean correlation is the mean over all gene pairs, with no
+# module membership needed (the input's modules are unknown).
+.tx_within_corr <- function(Es, module, Q) {
+  Tg <- nrow(Es)
+  nrm <- sqrt(rowSums(Es^2))
+  E2 <- Es / ifelse(nrm > 0, nrm, 1)              # unit-norm rows: R = E2 E2'
+  mod <- as.integer(module)
+  nq <- tabulate(mod, nbins = max(mod))[sort(unique(mod))]
+  S <- rowsum(E2, mod)
+  diag_q <- rowsum(rowSums(E2^2), mod)[, 1]       # self-pairs, removed below
+  sum((rowSums(S^2) - diag_q) / nq) / (Tg - Q)
+}
+
+.tx_within_terms <- function(Gpre, h2, module, Q) {
+  Tg <- nrow(Gpre); n <- ncol(Gpre)
+  Gc <- Gpre - rowMeans(Gpre)                    # centre each gene's realized score
+  v  <- rowSums(Gc^2) / (n - 1)                  # realized Var(G_g)
+  # correlation units: divide by the realized total sd sqrt(Var(G_g) + 1 - h2_g). It is
+  # 1 when Var(G_g) = h2_g; a gene with G = 0 is all residual after the mimic rescale
+  # (Codex O1). A gene with no variance at all keeps 1 (its terms are 0).
+  s  <- sqrt(v + 1 - h2)
+  s[!(s > 0)] <- 1
+  Gc <- Gc / s
+  v  <- v / s^2
+  a  <- sqrt(1 - h2) / s
+  mod <- as.integer(module)
+  nq  <- tabulate(mod, nbins = max(mod))[sort(unique(mod))]
+  Ssum <- rowsum(Gc, mod)                        # per-module sums, sorted module order
+  cov_in <- rowSums(Ssum^2) / (n - 1) - rowsum(v, mod)[, 1]
+  scale_in <- rowsum(a, mod)[, 1]^2 - rowsum(a^2, mod)[, 1]
+  denom <- Tg - Q
+  list(gen = sum(cov_in / nq) / denom, scale = sum(scale_in / nq) / denom)
 }
 
 #' Calibrate the generator to a user expression matrix (mimic mode)
