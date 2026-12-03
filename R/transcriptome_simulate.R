@@ -574,6 +574,14 @@ simulate_transcriptome <- function(geno = NULL, n_genes = 1000,
       sGf <- stats::sd(G0)
       Gg <- if (h2_g[g] > 0 && is.finite(sGf) && sGf > 1e-9) {
         sqrt(h2_g[g]) * G0 / sGf
+      } else if (h2_g[g] > 0 && epf > 0) {
+        # the additive and epistatic scores cancel exactly on these markers; a
+        # silent zero would discard the requested h2
+        stop("simulate_transcriptome(): the genetic component of gene '",
+             coords$gene_id[g], "' cancelled to zero (its additive and epistatic ",
+             "scores are exactly collinear on these markers), so the requested h2 = ",
+             h2_g[g], " cannot be realized. Use a smaller `epistasis` or a different ",
+             "marker set.", call. = FALSE)
       } else {
         rep(0, n_ind)                                   # no usable genetic variance
       }

@@ -554,3 +554,19 @@ test_that("epistasis produces its pairs even on a tiny two-marker panel", {
                                epistasis = 0.4, h2 = 0.6, seed = 3)
   expect_true(all(tx$genes$n_epi > 0))                   # not silently zero
 })
+
+test_that("a genetic component that cancels to zero errors instead of dropping h2", {
+  # two identical markers: the additive and epistatic scores are collinear, so the
+  # blend cancels exactly at epistasis = 0.5 (the O1 repro)
+  z <- rep(c(-1, 1), c(60, 30)); X <- cbind(m1 = z, m2 = z)
+  ann <- data.frame(gene_id = "g", chr = 1, tss = 1)
+  sim <- function(...) simulate_transcriptome(X, annotation = ann, cis_window = 0,
+                                              cis_fraction = 1, seed = 1, ...)
+  expect_error(sim(h2 = 0.6, epistasis = 0.5), "cancelled to zero")
+  # the neighbouring epistasis value still realizes the requested h2
+  tx <- sim(h2 = 0.6, epistasis = 0.49)
+  expect_equal(stats::var(tx$genetic_expression[1, ]), 0.6, tolerance = 1e-8)
+  # h2 = 0 has no genetic component to lose, so it returns zero variance, no error
+  tx0 <- sim(h2 = 0, epistasis = 0.5)
+  expect_equal(stats::var(tx0$genetic_expression[1, ]), 0)
+})
