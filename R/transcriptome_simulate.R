@@ -390,8 +390,9 @@ simulate_transcriptome <- function(geno = NULL, n_genes = 1000,
   # In mimic mode, the co-expression strength kappa is estimated against the FINAL
   # factor count Q (so a user-supplied n_factors stays consistent with kappa).
   if (!is.null(mim)) {
-    om_assumed <- if (is.numeric(cis_fraction) && length(cis_fraction) > 0L &&
-                      all(is.finite(cis_fraction))) mean(cis_fraction) else 0.25
+    # per-gene expected cis fraction; "beta" has mean 0.25 (drawn RNG-free here)
+    om_assumed <- if (identical(cis_fraction, "beta")) rep(0.25, T_genes) else
+      .tx_pergene(cis_fraction, T_genes, "cis_fraction", lo = 0, hi = 1, beta = c(2, 6))
     kappa <- .tx_estimate_kappa(mim$Es, Q, h2 = mim$h2, omega = om_assumed)
   }
 

@@ -157,7 +157,8 @@
 #'    shared module factor + the shared genetic trans factor), so
 #'    `kappa = (r_w - mean(sqrt(h2 (1 - omega)))^2) / mean(sqrt(1 - h2))^2`,
 #'    clamped to `[0, 1]`. `h2` are the per-gene GREML estimates and `omega` the
-#'    cis fraction assumed for the generated genes (their expected value).
+#'    per-gene cis fraction assumed for the generated genes (their expected value;
+#'    a length-1 `omega` is recycled).
 #'
 #' Assumptions: modules of about equal size, independent individuals, and that
 #' the leading `Q` spikes are the module factors. The formula is this package's
@@ -184,8 +185,7 @@
   }, numeric(1))
   r_w <- sum(s) / (Tg - Q)
   h2 <- pmin(pmax(as.numeric(h2), 0), 1)
-  om <- mean(as.numeric(omega))
-  gen_trans <- mean(sqrt(h2 * (1 - om)))^2
+  gen_trans <- mean(sqrt(h2 * (1 - as.numeric(omega))))^2
   non_gen   <- mean(sqrt(1 - h2))^2
   if (!is.finite(non_gen) || non_gen <= 1e-8) return(0)
   min(max((r_w - gen_trans) / non_gen, 0), 1)
